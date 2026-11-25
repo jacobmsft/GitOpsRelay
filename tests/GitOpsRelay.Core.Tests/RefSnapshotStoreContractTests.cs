@@ -65,7 +65,7 @@ public sealed class RefSnapshotStoreContractTests
         return snapshots;
     }
 
-    private sealed class TestRefSnapshotStore : IRefSnapshotStore
+    internal sealed class TestRefSnapshotStore : IRefSnapshotStore
     {
         private readonly Dictionary<(string Repository, string Ref), RefSnapshot> _snapshots = [];
         private readonly HashSet<string> _completedBaselines = [];

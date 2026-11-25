@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\GitOpsRelay.Core\GitOpsRelay.Core.csproj" />
+  </ItemGroup>
+</Project>

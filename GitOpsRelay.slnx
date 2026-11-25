@@ -12,8 +12,11 @@
   <Folder Name="/src/">
     <Project Path="src/GitOpsRelay.Contracts/GitOpsRelay.Contracts.csproj" />
     <Project Path="src/GitOpsRelay.Core/GitOpsRelay.Core.csproj" />
+    <Project Path="src/GitOpsRelay.Polling.Git/GitOpsRelay.Polling.Git.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/GitOpsRelay.Core.Tests/GitOpsRelay.Core.Tests.csproj" />
+    <Project Path="tests/GitOpsRelay.Providers.Tests/GitOpsRelay.Providers.Tests.csproj" />
+    <Project Path="tests/GitOpsRelay.IntegrationTests/GitOpsRelay.IntegrationTests.csproj" />
   </Folder>
 </Solution>
