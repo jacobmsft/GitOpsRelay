@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\GitOpsRelay.Core\GitOpsRelay.Core.csproj" />
+    <ProjectReference Include="..\GitOpsRelay.Storage.Sqlite\GitOpsRelay.Storage.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

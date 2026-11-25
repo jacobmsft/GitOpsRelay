@@ -14,7 +14,9 @@
     <Project Path="src/GitOpsRelay.Core/GitOpsRelay.Core.csproj" />
     <Project Path="src/GitOpsRelay.Polling.Git/GitOpsRelay.Polling.Git.csproj" />
     <Project Path="src/GitOpsRelay.Queues.AzureStorage/GitOpsRelay.Queues.AzureStorage.csproj" />
+    <Project Path="src/GitOpsRelay.Queues.Sqlite/GitOpsRelay.Queues.Sqlite.csproj" />
     <Project Path="src/GitOpsRelay.Storage.AzureTables/GitOpsRelay.Storage.AzureTables.csproj" />
+    <Project Path="src/GitOpsRelay.Storage.Sqlite/GitOpsRelay.Storage.Sqlite.csproj" />
     <Project Path="src/GitOpsRelay.Hosting.Azure/GitOpsRelay.Hosting.Azure.csproj" />
   </Folder>
   <Folder Name="/tests/">
