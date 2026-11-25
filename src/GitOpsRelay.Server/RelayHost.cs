@@ -22,6 +22,8 @@ public sealed class RelayRepositories(IReadOnlyList<RelayRepository> items)
 {
     public IReadOnlyList<RelayRepository> Items { get; } = items;
 
+    public RelayRepository? Find(CanonicalRepositoryId id) => Items.FirstOrDefault(item => item.Id == id);
+
     public IPollCycle PollAll() =>
         new CompositePollCycle(Items.Select(item => (item.Id.Value, (IPollCycle)item.Cycle)).ToArray());
 }
@@ -32,9 +34,9 @@ public static class RelayHost
     private static readonly TimeSpan DedupWindow = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Builds one host for every configured repository: <c>/healthz</c> and the polling
-    /// scheduler unless <c>GITOPSRELAY_POLLING=false</c>. Configuration errors throw
-    /// <see cref="ArgumentException"/>.
+    /// Builds one host for every configured repository: <c>/healthz</c>, the GitHub
+    /// webhook endpoint when a secret is configured, and the polling scheduler unless
+    /// <c>GITOPSRELAY_POLLING=false</c>. Configuration errors throw <see cref="ArgumentException"/>.
     /// </summary>
     public static async Task<WebApplication> BuildAsync(Action<WebApplicationBuilder>? configure = null)
     {
@@ -42,11 +44,13 @@ public static class RelayHost
         configure?.Invoke(builder);
         var config = builder.Configuration;
         var entries = ReadRepositories(config);
+        var secret = config["GITOPSRELAY_WEBHOOK_SECRET"];
         var polling = config.GetValue("GITOPSRELAY_POLLING", true);
         var interval = config.GetValue<TimeSpan?>("GITOPSRELAY_POLL_INTERVAL");
         var clock = TimeProvider.System;
         var state = await OpenStateAsync(config, clock);
-        var detector = new RefSnapshotDiffEngine(new GitSignalNormalizer());
+        var normalizer = new GitSignalNormalizer();
+        var detector = new RefSnapshotDiffEngine(normalizer);
         var writer = new RefTransitionWriter(state.Store, state.Dedup, state.Publisher, ReservationTtl, DedupWindow);
         var http = new HttpClient();
         var repos = new RelayRepositories(entries.Select(entry =>
@@ -70,6 +74,10 @@ public static class RelayHost
 
         var app = builder.Build();
         app.MapGet("/healthz", () => Results.Text("ok"));
+        if (!string.IsNullOrEmpty(secret))
+        {
+            app.MapGitHubWebhooks(repos, secret, state.Store, writer, normalizer, clock);
+        }
 
         return app;
     }

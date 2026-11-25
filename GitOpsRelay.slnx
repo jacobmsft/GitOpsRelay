@@ -12,6 +12,7 @@
   <Folder Name="/src/">
     <Project Path="src/GitOpsRelay.Contracts/GitOpsRelay.Contracts.csproj" />
     <Project Path="src/GitOpsRelay.Core/GitOpsRelay.Core.csproj" />
+    <Project Path="src/GitOpsRelay.Providers.GitHub/GitOpsRelay.Providers.GitHub.csproj" />
     <Project Path="src/GitOpsRelay.Polling.Git/GitOpsRelay.Polling.Git.csproj" />
     <Project Path="src/GitOpsRelay.Queues.AzureStorage/GitOpsRelay.Queues.AzureStorage.csproj" />
     <Project Path="src/GitOpsRelay.Queues.Sqlite/GitOpsRelay.Queues.Sqlite.csproj" />

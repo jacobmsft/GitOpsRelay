@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Recorded provider fixtures: Git smart-HTTP responses, Azure settings. No external resources. -->
+  <!-- Recorded provider fixtures: GitHub payloads and signatures, Git smart-HTTP responses, Azure settings. No external resources. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\GitOpsRelay.Providers.GitHub\GitOpsRelay.Providers.GitHub.csproj" />
     <ProjectReference Include="..\..\src\GitOpsRelay.Polling.Git\GitOpsRelay.Polling.Git.csproj" />
     <ProjectReference Include="..\..\src\GitOpsRelay.Hosting.Azure\GitOpsRelay.Hosting.Azure.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />

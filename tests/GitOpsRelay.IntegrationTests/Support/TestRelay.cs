@@ -1,5 +1,10 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Azure.Data.Tables;
 using Azure.Storage.Queues;
+using GitOpsRelay.Contracts;
 using GitOpsRelay.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -51,5 +56,30 @@ internal sealed class TestRelay : IAsyncDisposable
         await Queue.DeleteIfExistsAsync();
         try { await Table.DeleteAsync(); }
         catch (Azure.RequestFailedException ex) when (ex.Status == 404) { }
+    }
+
+    /// <summary>Signs a GitHub-style delivery with <paramref name="secret"/> and posts it to the relay.</summary>
+    public async Task<HttpStatusCode> SendGitHubAsync(string kind, object payload, string secret, string? delivery = null)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/webhooks/github") { Content = new ByteArrayContent(bytes) };
+        request.Headers.Add("X-GitHub-Event", kind);
+        request.Headers.Add("X-GitHub-Delivery", delivery ?? Guid.NewGuid().ToString());
+        request.Headers.Add("X-Hub-Signature-256",
+            "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), bytes)));
+        using var response = await Http.SendAsync(request);
+        return response.StatusCode;
+    }
+
+    /// <summary>Removes and returns every signal currently visible in the relay's queue.</summary>
+    public async Task<List<GitSignal>> ReceiveSignalsAsync()
+    {
+        var signals = new List<GitSignal>();
+        foreach (var message in (await Queue.ReceiveMessagesAsync(32)).Value)
+        {
+            signals.Add(JsonSerializer.Deserialize(message.Body, GitSignalJsonContext.Default.GitSignal)!);
+            await Queue.DeleteMessageAsync(message.MessageId, message.PopReceipt);
+        }
+        return signals;
     }
 }
