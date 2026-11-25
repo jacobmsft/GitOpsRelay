@@ -25,3 +25,22 @@ jobs:
           dotnet-version: 10.0.404
       - run: dotnet build --configuration Release
       - run: dotnet test --configuration Release
+
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --tag gitopsrelay:ci .
+      - name: Start the image and wait for /healthz
+        run: |
+          docker run --detach --name relay --publish 8080:8080 \
+            --env GITOPSRELAY_STORAGE_MODE=sqlite \
+            --env GITOPSRELAY_POLLING=false \
+            --env GITOPSRELAY_REPOSITORIES__0__URL=https://github.com/jacobmsft/GitOpsRelay.git \
+            gitopsrelay:ci
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://localhost:8080/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs relay
+          exit 1
