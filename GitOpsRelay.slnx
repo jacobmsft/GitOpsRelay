@@ -18,10 +18,15 @@
     <Project Path="src/GitOpsRelay.Storage.AzureTables/GitOpsRelay.Storage.AzureTables.csproj" />
     <Project Path="src/GitOpsRelay.Storage.Sqlite/GitOpsRelay.Storage.Sqlite.csproj" />
     <Project Path="src/GitOpsRelay.Hosting.Azure/GitOpsRelay.Hosting.Azure.csproj" />
+    <Project Path="src/GitOpsRelay.Server/GitOpsRelay.Server.csproj" />
+    <Project Path="src/GitOpsRelay.Client/GitOpsRelay.Client.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/GitOpsRelay.Core.Tests/GitOpsRelay.Core.Tests.csproj" />
     <Project Path="tests/GitOpsRelay.Providers.Tests/GitOpsRelay.Providers.Tests.csproj" />
     <Project Path="tests/GitOpsRelay.IntegrationTests/GitOpsRelay.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/Sample.EchoWorker/Sample.EchoWorker.csproj" />
   </Folder>
 </Solution>

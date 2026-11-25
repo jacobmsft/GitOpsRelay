@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\GitOpsRelay.Polling.Git\GitOpsRelay.Polling.Git.csproj" />
+    <ProjectReference Include="..\GitOpsRelay.Hosting.Azure\GitOpsRelay.Hosting.Azure.csproj" />
+    <ProjectReference Include="..\GitOpsRelay.Storage.AzureTables\GitOpsRelay.Storage.AzureTables.csproj" />
+    <ProjectReference Include="..\GitOpsRelay.Queues.AzureStorage\GitOpsRelay.Queues.AzureStorage.csproj" />
+    <ProjectReference Include="..\GitOpsRelay.Queues.Sqlite\GitOpsRelay.Queues.Sqlite.csproj" />
+  </ItemGroup>
+</Project>
