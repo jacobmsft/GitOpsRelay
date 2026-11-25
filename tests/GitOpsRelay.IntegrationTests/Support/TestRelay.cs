@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -13,27 +14,34 @@ using Microsoft.Extensions.Configuration;
 namespace GitOpsRelay.IntegrationTests;
 
 /// <summary>
-/// Runs the real relay host in-process, against uniquely named Azurite resources.
+/// Runs the real relay host in-process, against uniquely named Azurite resources or a temporary SQLite file.
 /// </summary>
 internal sealed class TestRelay : IAsyncDisposable
 {
     private TestRelay(WebApplication app, Dictionary<string, string?> settings)
     {
         App = app;
+        SqlitePath = settings.GetValueOrDefault("GITOPSRELAY_SQLITE_PATH");
         Queue = new QueueClient("UseDevelopmentStorage=true", settings["GITOPSRELAY_QUEUE_NAME"]);
         Table = new TableClient("UseDevelopmentStorage=true", settings["GITOPSRELAY_TABLE_NAME"]);
         Http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
     }
 
     public WebApplication App { get; }
+    public string? SqlitePath { get; }
     public QueueClient Queue { get; }
     public TableClient Table { get; }
     public HttpClient Http { get; }
 
-    public static async Task<TestRelay> StartAsync(Dictionary<string, string?> settings)
+    public static Task<TestRelay> StartAsync(Dictionary<string, string?> settings) => StartCoreAsync(settings, sqlite: false);
+
+    public static Task<TestRelay> StartSqliteAsync(Dictionary<string, string?> settings) => StartCoreAsync(settings, sqlite: true);
+
+    private static async Task<TestRelay> StartCoreAsync(Dictionary<string, string?> settings, bool sqlite)
     {
         var name = Guid.NewGuid().ToString("N");
-        settings["GITOPSRELAY_STORAGE_MODE"] = "azurite";
+        settings["GITOPSRELAY_STORAGE_MODE"] = sqlite ? "sqlite" : "azurite";
+        if (sqlite) settings["GITOPSRELAY_SQLITE_PATH"] = TestSqlite.NewPath();
         settings["GITOPSRELAY_TABLE_ENDPOINT"] = "";
         settings["GITOPSRELAY_QUEUE_ENDPOINT"] = "";
         settings.TryAdd("GITOPSRELAY_TABLE_NAME", "Relay" + name);
@@ -53,9 +61,22 @@ internal sealed class TestRelay : IAsyncDisposable
         Http.Dispose();
         await App.StopAsync();
         await App.DisposeAsync();
+        if (SqlitePath is not null)
+        {
+            TestSqlite.Delete(SqlitePath);
+            return;
+        }
         await Queue.DeleteIfExistsAsync();
         try { await Table.DeleteAsync(); }
         catch (Azure.RequestFailedException ex) when (ex.Status == 404) { }
+    }
+
+    /// <summary>A client for the relay's pull API, sending <paramref name="token"/> as the bearer token if given.</summary>
+    public HttpClient PullClient(string? token)
+    {
+        var client = new HttpClient { BaseAddress = Http.BaseAddress };
+        if (token is not null) client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
     }
 
     /// <summary>Signs a GitHub-style delivery with <paramref name="secret"/> and posts it to the relay.</summary>

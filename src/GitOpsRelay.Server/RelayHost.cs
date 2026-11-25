@@ -35,8 +35,9 @@ public static class RelayHost
 
     /// <summary>
     /// Builds one host for every configured repository: <c>/healthz</c>, the GitHub
-    /// webhook endpoint when a secret is configured, and the polling scheduler unless
-    /// <c>GITOPSRELAY_POLLING=false</c>. Configuration errors throw <see cref="ArgumentException"/>.
+    /// webhook endpoint when a secret is configured, the polling scheduler unless
+    /// <c>GITOPSRELAY_POLLING=false</c>, and in SQLite mode the pull API for configured
+    /// subscriptions. Configuration errors throw <see cref="ArgumentException"/>.
     /// </summary>
     public static async Task<WebApplication> BuildAsync(Action<WebApplicationBuilder>? configure = null)
     {
@@ -44,11 +45,12 @@ public static class RelayHost
         configure?.Invoke(builder);
         var config = builder.Configuration;
         var entries = ReadRepositories(config);
+        var subscriptions = ReadSubscriptions(config);
         var secret = config["GITOPSRELAY_WEBHOOK_SECRET"];
         var polling = config.GetValue("GITOPSRELAY_POLLING", true);
         var interval = config.GetValue<TimeSpan?>("GITOPSRELAY_POLL_INTERVAL");
         var clock = TimeProvider.System;
-        var state = await OpenStateAsync(config, clock);
+        var state = await OpenStateAsync(config, subscriptions, clock);
         var normalizer = new GitSignalNormalizer();
         var detector = new RefSnapshotDiffEngine(normalizer);
         var writer = new RefTransitionWriter(state.Store, state.Dedup, state.Publisher, ReservationTtl, DedupWindow);
@@ -78,18 +80,23 @@ public static class RelayHost
         {
             app.MapGitHubWebhooks(repos, secret, state.Store, writer, normalizer, clock);
         }
+        if (state.PullQueue is { } pullQueue && subscriptions.Count != 0)
+            app.MapPullApi(pullQueue, subscriptions);
 
         return app;
     }
 
     private sealed record State(IRefSnapshotStore Store, ISignalDeduplicator Dedup, ISignalQueuePublisher Publisher,
-        IDistributedPollLeaseProvider? Leases);
+        IDistributedPollLeaseProvider? Leases, SqliteSignalQueue? PullQueue);
 
-    private static async Task<State> OpenStateAsync(IConfiguration config, TimeProvider clock)
+    private static async Task<State> OpenStateAsync(IConfiguration config, List<PullSubscription> subscriptions,
+        TimeProvider clock)
     {
         var queueName = config["GITOPSRELAY_QUEUE_NAME"] is { Length: > 0 } name ? name : StorageClients.DefaultQueueName;
         if (!string.Equals(config["GITOPSRELAY_STORAGE_MODE"], "sqlite", StringComparison.OrdinalIgnoreCase))
         {
+            if (subscriptions.Count != 0)
+                throw new ArgumentException("GITOPSRELAY_SUBSCRIPTIONS configures the pull API over the SQLite queue; set GITOPSRELAY_STORAGE_MODE=sqlite.");
             var storage = new StorageClients(key => config[key]);
             var table = storage.Table();
             var queue = storage.Queue();
@@ -99,15 +106,31 @@ public static class RelayHost
                 await queue.CreateIfNotExistsAsync();
             }
             return new(new AzureTableRefSnapshotStore(table), new AzureTableSignalDeduplicator(table, clock),
-                new AzureStorageQueuePublisher(queue), new AzureTablePollLeaseProvider(table, clock));
+                new AzureStorageQueuePublisher(queue), new AzureTablePollLeaseProvider(table, clock), null);
         }
 
         if (config["GITOPSRELAY_TABLE_ENDPOINT"] is { Length: > 0 } || config["GITOPSRELAY_QUEUE_ENDPOINT"] is { Length: > 0 })
             throw new ArgumentException("Azure endpoints require GITOPSRELAY_STORAGE_MODE=azure.");
+        foreach (var subscription in subscriptions.Where(s => s.Name != queueName))
+            throw new ArgumentException($"Subscription '{subscription.Name}' must name the relay's queue, '{queueName}'.");
         var database = new SqliteDatabase(config["GITOPSRELAY_SQLITE_PATH"] is { Length: > 0 } path ? path : "gitopsrelay.db");
-        var sqliteQueue = new SqliteSignalQueue(database, queueName, clock);
+        var sqliteQueue = new SqliteSignalQueue(database, queueName, clock, config.GetValue<TimeSpan?>("GITOPSRELAY_PULL_LEASE_DURATION"));
         // A SQLite file serves one host, so no cross-instance poll lease is needed.
-        return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null);
+        return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null, sqliteQueue);
+    }
+
+    private static List<PullSubscription> ReadSubscriptions(IConfiguration config)
+    {
+        var result = new List<PullSubscription>();
+        foreach (var entry in config.GetSection("GITOPSRELAY_SUBSCRIPTIONS").GetChildren())
+        {
+            var name = entry["Name"];
+            var token = entry["Token"];
+            if (string.IsNullOrWhiteSpace(name) || token is not { Length: >= 32 })
+                throw new ArgumentException($"GITOPSRELAY_SUBSCRIPTIONS:{entry.Key} needs a Name and a Token of at least 32 characters.");
+            result.Add(new(name, token));
+        }
+        return result;
     }
 
     private static List<(RepositoryReference Reference, CanonicalRepositoryId Id, string Remote)> ReadRepositories(IConfiguration config)

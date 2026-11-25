@@ -35,4 +35,14 @@ internal static class TestProcess
     /// <summary>Runs the echo worker once against a local Azurite queue.</summary>
     public static Task<(int Code, string Output, string Error)> RunEchoWorkerOnceAsync(string azuriteQueue) =>
         RunAsync("Sample.EchoWorker.dll", "--once", new() { ["GITOPSRELAY_QUEUE_NAME"] = azuriteQueue });
+
+    /// <summary>Runs the echo worker once against a relay's HTTP pull API.</summary>
+    public static Task<(int Code, string Output, string Error)> RunEchoWorkerOnceViaPullApiAsync(
+        Uri relay, string token, string subscription) =>
+        RunAsync("Sample.EchoWorker.dll", "--once", new()
+        {
+            ["GITOPSRELAY_PULL_URL"] = relay.AbsoluteUri,
+            ["GITOPSRELAY_PULL_TOKEN"] = token,
+            ["GITOPSRELAY_QUEUE_NAME"] = subscription
+        });
 }
