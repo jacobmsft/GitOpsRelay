@@ -1,11 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- End-to-end tests with real Git repos. -->
+  <!-- End-to-end tests with real Git repos and Azurite. Azurite tests run when GITOPSRELAY_TEST_AZURITE=1. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\GitOpsRelay.Polling.Git\GitOpsRelay.Polling.Git.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Storage.AzureTables\GitOpsRelay.Storage.AzureTables.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Queues.AzureStorage\GitOpsRelay.Queues.AzureStorage.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">

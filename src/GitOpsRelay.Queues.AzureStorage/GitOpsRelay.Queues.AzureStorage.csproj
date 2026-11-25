@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\GitOpsRelay.Core\GitOpsRelay.Core.csproj" />
+    <PackageReference Include="Azure.Storage.Queues" />
+  </ItemGroup>
+</Project>
