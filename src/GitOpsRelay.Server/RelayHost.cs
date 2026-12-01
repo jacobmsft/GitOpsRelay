@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace GitOpsRelay.Server;
 
@@ -32,12 +33,14 @@ public static class RelayHost
 {
     private static readonly TimeSpan ReservationTtl = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan DedupWindow = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DefaultRepositoryRetention = TimeSpan.FromDays(7);
+    private static readonly TimeSpan MinimumRepositoryRetention = TimeSpan.FromDays(1);
 
     /// <summary>
     /// Builds one host for every configured repository: <c>/healthz</c>, the GitHub
     /// webhook endpoint when a secret is configured, the polling scheduler unless
-    /// <c>GITOPSRELAY_POLLING=false</c>, and in SQLite mode the pull API for configured
-    /// subscriptions. Configuration errors throw <see cref="ArgumentException"/>.
+    /// <c>GITOPSRELAY_POLLING=false</c>, hourly state cleanup, and in SQLite mode the pull
+    /// API for configured subscriptions. Configuration errors throw <see cref="ArgumentException"/>.
     /// </summary>
     public static async Task<WebApplication> BuildAsync(Action<WebApplicationBuilder>? configure = null)
     {
@@ -49,6 +52,9 @@ public static class RelayHost
         var secret = config["GITOPSRELAY_WEBHOOK_SECRET"];
         var polling = config.GetValue("GITOPSRELAY_POLLING", true);
         var interval = config.GetValue<TimeSpan?>("GITOPSRELAY_POLL_INTERVAL");
+        var retention = config.GetValue<TimeSpan?>("GITOPSRELAY_REPOSITORY_RETENTION") ?? DefaultRepositoryRetention;
+        if (retention < MinimumRepositoryRetention)
+            throw new ArgumentException("GITOPSRELAY_REPOSITORY_RETENTION must be at least one day, for example 7.00:00:00.");
         var clock = TimeProvider.System;
         var state = await OpenStateAsync(config, subscriptions, clock);
         var normalizer = new GitSignalNormalizer();
@@ -65,6 +71,11 @@ public static class RelayHost
 
         builder.Services.AddSingleton(http);
         builder.Services.AddSingleton(repos);
+        // Without polling nothing records that repositories are still watched, so keep them all.
+        IReadOnlyCollection<CanonicalRepositoryId> polled = polling ? repos.Items.Select(item => item.Id).ToArray() : [];
+        builder.Services.AddSingleton(services => new StateCleanupService(state.Cleanup, polled, clock,
+            polling ? retention : null, services.GetRequiredService<ILogger<StateCleanupService>>()));
+        builder.Services.AddHostedService(services => services.GetRequiredService<StateCleanupService>());
         if (polling)
         {
             builder.Services.AddSingleton(repos.PollAll());
@@ -87,7 +98,7 @@ public static class RelayHost
     }
 
     private sealed record State(IRefSnapshotStore Store, ISignalDeduplicator Dedup, ISignalQueuePublisher Publisher,
-        IDistributedPollLeaseProvider? Leases, SqliteSignalQueue? PullQueue);
+        IDistributedPollLeaseProvider? Leases, IStateCleanup Cleanup, SqliteSignalQueue? PullQueue);
 
     private static async Task<State> OpenStateAsync(IConfiguration config, List<PullSubscription> subscriptions,
         TimeProvider clock)
@@ -106,7 +117,8 @@ public static class RelayHost
                 await queue.CreateIfNotExistsAsync();
             }
             return new(new AzureTableRefSnapshotStore(table), new AzureTableSignalDeduplicator(table, clock),
-                new AzureStorageQueuePublisher(queue), new AzureTablePollLeaseProvider(table, clock), null);
+                new AzureStorageQueuePublisher(queue), new AzureTablePollLeaseProvider(table, clock),
+                new AzureTableStateCleanup(table, clock), null);
         }
 
         if (config["GITOPSRELAY_TABLE_ENDPOINT"] is { Length: > 0 } || config["GITOPSRELAY_QUEUE_ENDPOINT"] is { Length: > 0 })
@@ -116,7 +128,8 @@ public static class RelayHost
         var database = new SqliteDatabase(config["GITOPSRELAY_SQLITE_PATH"] is { Length: > 0 } path ? path : "gitopsrelay.db");
         var sqliteQueue = new SqliteSignalQueue(database, queueName, clock, config.GetValue<TimeSpan?>("GITOPSRELAY_PULL_LEASE_DURATION"));
         // A SQLite file serves one host, so no cross-instance poll lease is needed.
-        return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null, sqliteQueue);
+        return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null,
+            new SqliteStateCleanup(database, clock), sqliteQueue);
     }
 
     private static List<PullSubscription> ReadSubscriptions(IConfiguration config)

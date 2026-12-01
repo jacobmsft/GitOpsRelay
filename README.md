@@ -68,7 +68,7 @@ are Phase 2.
 | `src/GitOpsRelay.Core` | Phase 0 normalizer and ref-diff detector; `RefTransitionWriter` (publish, then save); queue and state interfaces; rules shared by all queue providers | `Queues/RefTransitionWriter.cs` |
 | `src/GitOpsRelay.Polling.Git` | Reading refs (`git ls-remote` or smart HTTP) and one poll cycle per repository | `GitPollCycle.cs` |
 | `src/GitOpsRelay.Providers.GitHub` | GitHub signature check and payload parsing | `GitHubWebhookParser.cs` |
-| `src/GitOpsRelay.Storage.AzureTables`, `.Storage.Sqlite` | Saved per-ref state, publish reservations and (Azure only) the poll lease | `AzureTableRefSnapshotStore.cs` |
+| `src/GitOpsRelay.Storage.AzureTables`, `.Storage.Sqlite` | Saved per-ref state, publish reservations, (Azure only) the poll lease, and their cleanup | `AzureTableRefSnapshotStore.cs` |
 | `src/GitOpsRelay.Queues.AzureStorage`, `.Queues.Sqlite` | Queue providers: send, receive, settle | `SqliteSignalQueue.cs` |
 | `src/GitOpsRelay.Hosting.Azure` | Turns `GITOPSRELAY_*` settings into Azure Storage clients for the relay and worker (not in PLAN.md's layout) | `StorageClients.cs` |
 | `src/GitOpsRelay.Server` | The relay: picks providers from settings and hosts `/healthz`, webhooks, polling and the pull API | `RelayHost.cs` |
@@ -132,8 +132,9 @@ dotnet run --project .\samples\Sample.EchoWorker                # in a second te
 ```
 
 `--poll-once` checks every repository once and exits with code 1 if any
-couldn't be read, after still polling the others. Without it, the relay keeps
-running and serves `/healthz`.
+couldn't be read, after still polling the others. It then cleans up saved
+state either way (see [Guarantees and limits](#guarantees-and-limits)).
+Without it, the relay keeps running and serves `/healthz`.
 
 For Azure, set `GITOPSRELAY_STORAGE_MODE=azure` and both endpoints (the worker
 needs only the queue endpoint). Azure mode signs in with
@@ -154,6 +155,7 @@ Contributor** and **Storage Queue Data Message Sender**, and the worker
 | `GITOPSRELAY_SQLITE_PATH` | `gitopsrelay.db` | SQLite mode's database file |
 | `GITOPSRELAY_POLLING` | `true` | Run the polling scheduler; `false` for webhooks only |
 | `GITOPSRELAY_POLL_INTERVAL` | `00:05:00` | Time between polls |
+| `GITOPSRELAY_REPOSITORY_RETENTION` | `7.00:00:00` | Delete a repository's saved state once no relay has polled it this long; at least one day; ignored when polling is off |
 | `GITOPSRELAY_WEBHOOK_SECRET` | none | Enables `POST /webhooks/github` |
 | `GITOPSRELAY_SUBSCRIPTIONS__<n>__NAME`, `__TOKEN` | none | SQLite mode: a pull API subscription (the queue name) and its bearer token, at least 32 characters |
 | `GITOPSRELAY_PULL_LEASE_DURATION` | `00:00:30` | SQLite mode: how long a pulled message stays hidden before redelivery |
@@ -268,8 +270,16 @@ removes its own tables, queues, repositories and database files.
   409; the next poll reconciles it.
 - **Private repositories over HTTPS** aren't supported yet: the HTTP reader
   sends no credentials. Use an SSH remote with keys on the host.
-- **Records aren't cleaned up yet.** Old publish reservations and deleted-ref
-  markers stay in storage.
+- **Saved state is cleaned up.** At startup, every hour and after
+  `--poll-once`, the relay first records that its repositories are still
+  polled, so it keeps them even after being stopped for a long time. It then
+  deletes expired publish reservations and poll leases, markers for refs
+  deleted more than a day ago, and everything saved for a repository no relay
+  has polled within `GITOPSRELAY_REPOSITORY_RETENTION`, such as one removed
+  from the configuration. If that repository returns, its first poll records
+  a new baseline without announcing what changed meanwhile. In Azure, each
+  table row's `Kind` column says what it is: `ref`, `baseline`, `dedup` or
+  `lock`.
 - **Storage Queue limits.** Messages are at most 64 KiB and expire after seven days.
 
 ## License
