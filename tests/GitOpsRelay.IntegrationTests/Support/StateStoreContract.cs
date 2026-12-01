@@ -65,4 +65,43 @@ internal static class StateStoreContract
         Assert.Equal(SignalDeduplicationStatus.Reserved, retry.Status);
         await retry.Reservation!.DisposeAsync();
     }
+
+    /// <summary>
+    /// Cleanup removes expired dedup records, old deleted-ref markers and repositories no relay has polled
+    /// since the cutoff, and keeps everything still in use.
+    /// </summary>
+    public static async Task CleanupAsync(
+        Func<TestClock, (IRefSnapshotStore Store, ISignalDeduplicator Dedup, IStateCleanup Cleanup)> open)
+    {
+        var clock = new TestClock();
+        var (store, dedup, cleanup) = open(clock);
+        var kept = CanonicalRepositoryId.FromRemote("https://example.org/team/kept.git");
+        var dropped = CanonicalRepositoryId.FromRemote("https://example.org/team/dropped.git");
+        const string main = "refs/heads/main", gone = "refs/heads/gone";
+        RefSnapshotSeed[] seeds = [new(main, TestData.Sha1), new(gone, TestData.Sha1)];
+        foreach (var repo in new[] { kept, dropped })
+        {
+            Assert.True(await store.TrySeedBaselineAsync(repo, seeds.ToAsyncEnumerable()));
+            await cleanup.MarkPolledAsync(repo, default);
+        }
+        var branch = await store.ReadRefAsync(kept, gone);
+        Assert.True((await store.TryCompareAndSwapRefAsync(kept, gone, branch!.Version, null)).Saved);
+        await (await dedup.TryReserveAsync("transition", TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), default))
+            .Reservation!.CommitAsync(default);
+        // Marking a repository that has no baseline yet does nothing.
+        await cleanup.MarkPolledAsync(CanonicalRepositoryId.FromRemote("https://example.org/team/new.git"), default);
+
+        StateCleanupPolicy Policy() => new(clock.Now, clock.Now - TimeSpan.FromDays(1), clock.Now - TimeSpan.FromDays(7));
+        Assert.Equal(StateCleanupResult.None, await cleanup.CleanUpAsync(Policy(), default));
+
+        clock.Now += TimeSpan.FromDays(8);
+        await cleanup.MarkPolledAsync(kept, default);
+        Assert.Equal(new StateCleanupResult(1, 1, 1), await cleanup.CleanUpAsync(Policy(), default));
+        Assert.False(await store.IsBaselineSeededAsync(dropped));
+        Assert.Null(await store.ReadRefAsync(dropped, main));
+        Assert.True(await store.IsBaselineSeededAsync(kept));
+        Assert.Equal(TestData.Sha1, (await store.ReadRefAsync(kept, main))!.ObjectId);
+        Assert.Null(await store.ReadRefAsync(kept, gone));
+        Assert.Equal(StateCleanupResult.None, await cleanup.CleanUpAsync(Policy(), default));
+    }
 }

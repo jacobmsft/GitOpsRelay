@@ -43,10 +43,12 @@ public sealed class SqliteRefSnapshotStore(SqliteDatabase database) : IRefSnapsh
         command.Parameters.AddWithValue("$repo", repositoryId.Value);
         command.Parameters.AddWithValue("$ref", refName);
         command.Parameters.AddWithValue("$oid", (object?)objectId ?? DBNull.Value);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         if (expectedVersion is null)
         {
             command.CommandText = """
-                INSERT INTO ref_snapshots (repository, ref_name, object_id, version) VALUES ($repo, $ref, $oid, 1)
+                INSERT INTO ref_snapshots (repository, ref_name, object_id, version, updated_at)
+                VALUES ($repo, $ref, $oid, 1, $now)
                 ON CONFLICT DO NOTHING RETURNING version
                 """;
         }
@@ -55,7 +57,7 @@ public sealed class SqliteRefSnapshotStore(SqliteDatabase database) : IRefSnapsh
             if (!long.TryParse(expectedVersion, NumberStyles.None, CultureInfo.InvariantCulture, out var version))
                 throw new ArgumentException("Expected a version token issued by this store.", nameof(expectedVersion));
             command.CommandText = """
-                UPDATE ref_snapshots SET object_id = $oid, version = version + 1
+                UPDATE ref_snapshots SET object_id = $oid, version = version + 1, updated_at = $now
                 WHERE repository = $repo AND ref_name = $ref AND version = $version RETURNING version
                 """;
             command.Parameters.AddWithValue("$version", version);
@@ -88,8 +90,9 @@ public sealed class SqliteRefSnapshotStore(SqliteDatabase database) : IRefSnapsh
 
         await using var connection = await database.OpenAsync(SqliteStateSchema.Sql, cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO baselines (repository) VALUES ($repo) ON CONFLICT DO NOTHING";
+        command.CommandText = "INSERT INTO baselines (repository, last_polled) VALUES ($repo, $now) ON CONFLICT DO NOTHING";
         command.Parameters.AddWithValue("$repo", repositoryId.Value);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         await command.ExecuteNonQueryAsync(cancellationToken);
         return true;
     }

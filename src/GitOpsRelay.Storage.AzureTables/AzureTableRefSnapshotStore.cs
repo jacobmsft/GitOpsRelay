@@ -9,7 +9,7 @@ namespace GitOpsRelay.Storage.AzureTables;
 
 public sealed class AzureTableRefSnapshotStore(TableClient table) : IRefSnapshotStore
 {
-    private const string Baseline = "baseline";
+    internal const string BaselineRowKey = "baseline";
 
     private static string Key(string value) => TableKeys.Hash(value);
 
@@ -60,7 +60,7 @@ public sealed class AzureTableRefSnapshotStore(TableClient table) : IRefSnapshot
 
     public async ValueTask<bool> IsBaselineSeededAsync(CanonicalRepositoryId repositoryId,
         CancellationToken cancellationToken = default) =>
-        (await table.GetEntityIfExistsAsync<TableEntity>(Key(repositoryId.Value), Baseline,
+        (await table.GetEntityIfExistsAsync<TableEntity>(Key(repositoryId.Value), BaselineRowKey,
             cancellationToken: cancellationToken)).HasValue;
 
     public async ValueTask<bool> TrySeedBaselineAsync(CanonicalRepositoryId repositoryId,
@@ -71,7 +71,7 @@ public sealed class AzureTableRefSnapshotStore(TableClient table) : IRefSnapshot
             await TryCompareAndSwapRefAsync(repositoryId, seed.RefName, null, seed.ObjectId, cancellationToken);
         try
         {
-            await table.AddEntityAsync(new TableEntity(Key(repositoryId.Value), Baseline)
+            await table.AddEntityAsync(new TableEntity(Key(repositoryId.Value), BaselineRowKey)
             {
                 [TableRowKind.Column] = TableRowKind.Baseline, ["Repository"] = repositoryId.Value
             }, cancellationToken);

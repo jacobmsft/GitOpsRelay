@@ -11,7 +11,10 @@ internal static class TableRowKind
     /// <summary>Where one branch or tag points: <c>Repository</c>, <c>RefName</c>, <c>ObjectId</c>, <c>Active</c>.</summary>
     public const string Ref = "ref";
 
-    /// <summary>One per repository, written after its first look: <c>Repository</c>.</summary>
+    /// <summary>
+    /// One per repository, written after its first look: <c>Repository</c>, and <c>LastPolled</c>, which
+    /// says a relay still polls it.
+    /// </summary>
     public const string Baseline = "baseline";
 
     /// <summary>A change that was sent, or is being sent: <c>Committed</c>, <c>Expires</c>.</summary>
