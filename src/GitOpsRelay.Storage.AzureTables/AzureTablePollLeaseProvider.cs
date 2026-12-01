@@ -23,7 +23,11 @@ public sealed class AzureTablePollLeaseProvider(TableClient table, TimeProvider 
         var now = clock.GetUtcNow();
         if (current?.GetDateTimeOffset("Expires") is { } expires && expires > now) return null;
 
-        var row = new TableEntity(Partition, rowKey) { ["Owner"] = Guid.NewGuid().ToString("N"), ["Expires"] = now + duration };
+        var row = new TableEntity(Partition, rowKey)
+        {
+            [TableRowKind.Column] = TableRowKind.Lock, ["Repository"] = canonicalRepositoryId,
+            ["Owner"] = Guid.NewGuid().ToString("N"), ["Expires"] = now + duration
+        };
         try
         {
             var response = current is null

@@ -25,7 +25,10 @@ public sealed class AzureTableSignalDeduplicator(TableClient table, TimeProvider
                 return current.GetBoolean("Committed") == true
                     ? new(SignalDeduplicationStatus.DuplicateCommitted)
                     : new(SignalDeduplicationStatus.InFlight, RetryAfter: expires - now);
-            var row = new TableEntity(partition, key) { ["Committed"] = false, ["Expires"] = now + reservationTtl };
+            var row = new TableEntity(partition, key)
+            {
+                [TableRowKind.Column] = TableRowKind.Dedup, ["Committed"] = false, ["Expires"] = now + reservationTtl
+            };
             try
             {
                 var response = current is null

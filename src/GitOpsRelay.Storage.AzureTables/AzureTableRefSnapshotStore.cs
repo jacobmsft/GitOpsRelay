@@ -37,6 +37,7 @@ public sealed class AzureTableRefSnapshotStore(TableClient table) : IRefSnapshot
             throw new ArgumentException("Expected a concrete ETag or null.", nameof(expectedVersion));
         var row = new TableEntity(Key(repositoryId.Value), Key(refName))
         {
+            [TableRowKind.Column] = TableRowKind.Ref,
             ["Repository"] = repositoryId.Value, ["RefName"] = refName, ["Active"] = objectId is not null
         };
         if (objectId is not null) row["ObjectId"] = objectId;
@@ -70,7 +71,10 @@ public sealed class AzureTableRefSnapshotStore(TableClient table) : IRefSnapshot
             await TryCompareAndSwapRefAsync(repositoryId, seed.RefName, null, seed.ObjectId, cancellationToken);
         try
         {
-            await table.AddEntityAsync(new TableEntity(Key(repositoryId.Value), Baseline), cancellationToken);
+            await table.AddEntityAsync(new TableEntity(Key(repositoryId.Value), Baseline)
+            {
+                [TableRowKind.Column] = TableRowKind.Baseline, ["Repository"] = repositoryId.Value
+            }, cancellationToken);
         }
         catch (RequestFailedException ex) when (ex.ErrorCode == "EntityAlreadyExists")
         {
