@@ -37,7 +37,7 @@ public sealed class RefSnapshotDiffEngine(GitSignalNormalizer normalizer)
                 continue;
             }
 
-            var refType = refName.StartsWith("refs/heads/", StringComparison.Ordinal) ? "branch" : "tag";
+            var refType = GitRefTypes.Of(refName)!;
             bool? isForcePush = null;
             if (beforeSha is not null && afterSha is not null && isAncestorAsync is not null)
             {
@@ -64,9 +64,7 @@ public sealed class RefSnapshotDiffEngine(GitSignalNormalizer normalizer)
         var normalized = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (refName, objectId) in refs)
         {
-            if (refName.EndsWith("^{}", StringComparison.Ordinal)
-                || !refName.StartsWith("refs/heads/", StringComparison.Ordinal)
-                && !refName.StartsWith("refs/tags/", StringComparison.Ordinal))
+            if (refName.EndsWith("^{}", StringComparison.Ordinal) || GitRefTypes.Of(refName) is null)
             {
                 continue;
             }

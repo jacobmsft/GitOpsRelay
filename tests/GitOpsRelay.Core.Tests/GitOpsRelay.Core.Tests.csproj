@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Fast unit tests: contracts, normalization, the ref-diff state machine and one poll cycle. No external resources. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
@@ -6,6 +7,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\GitOpsRelay.Contracts\GitOpsRelay.Contracts.csproj" />
     <ProjectReference Include="..\..\src\GitOpsRelay.Core\GitOpsRelay.Core.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Polling.Git\GitOpsRelay.Polling.Git.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">

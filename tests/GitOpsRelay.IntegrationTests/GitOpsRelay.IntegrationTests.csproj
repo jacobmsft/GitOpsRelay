@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- End-to-end tests with real Git repos, SQLite files, separate processes and Azurite. Azurite tests run when GITOPSRELAY_TEST_AZURITE=1. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GitOpsRelay.Server\GitOpsRelay.Server.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Client\GitOpsRelay.Client.csproj" />
+    <ProjectReference Include="..\..\samples\Sample.EchoWorker\Sample.EchoWorker.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One copy of the shared fixtures, owned by Core.Tests. -->
+    <Compile Include="..\GitOpsRelay.Core.Tests\TestData.cs" Link="TestData.cs" />
+    <Using Include="Xunit" />
+    <Using Include="GitOpsRelay.Core.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/TestResults/
+.git/
+.github/
+.vs/
+.idea/
+.local-azurite/
+docs/
+samples/
+tests/
+**/*.db
+**/*.db-*
+.env
+.env.*

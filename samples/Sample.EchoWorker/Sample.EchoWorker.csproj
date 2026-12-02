@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GitOpsRelay.Client\GitOpsRelay.Client.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Hosting.Azure\GitOpsRelay.Hosting.Azure.csproj" />
+    <ProjectReference Include="..\..\src\GitOpsRelay.Queues.AzureStorage\GitOpsRelay.Queues.AzureStorage.csproj" />
+  </ItemGroup>
+</Project>

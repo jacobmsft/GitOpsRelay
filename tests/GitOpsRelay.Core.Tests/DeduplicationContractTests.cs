@@ -43,7 +43,7 @@ public sealed class DeduplicationContractTests
         await reserved.Reservation!.DisposeAsync();
     }
 
-    private sealed class TestDeduplicator : ISignalDeduplicator
+    internal sealed class TestDeduplicator : ISignalDeduplicator
     {
         private readonly HashSet<string> _reserved = [];
         private readonly HashSet<string> _committed = [];

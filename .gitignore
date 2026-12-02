@@ -10,6 +10,8 @@
 *.suo
 
 ## Local secrets and environment
+/.local-azurite/
+gitopsrelay.db*
 .env
 .env.*
 !.env.example
