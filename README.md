@@ -156,6 +156,7 @@ Contributor** and **Storage Queue Data Message Sender**, and the worker
 | `GITOPSRELAY_POLLING` | `true` | Run the polling scheduler; `false` for webhooks only |
 | `GITOPSRELAY_POLL_INTERVAL` | `00:05:00` | Time between polls |
 | `GITOPSRELAY_REPOSITORY_RETENTION` | `7.00:00:00` | Delete a repository's saved state once no relay has polled it this long; at least one day; ignored when polling is off |
+| `GITOPSRELAY_TRACKED_REFS` | `all` | `all` tracks every branch and tag; `default-branch` tracks only the branch each repository's HEAD points to, which keeps state and signals small across many repositories |
 | `GITOPSRELAY_WEBHOOK_SECRET` | none | Enables `POST /webhooks/github` |
 | `GITOPSRELAY_SUBSCRIPTIONS__<n>__NAME`, `__TOKEN` | none | SQLite mode: a pull API subscription (the queue name) and its bearer token, at least 32 characters |
 | `GITOPSRELAY_PULL_LEASE_DURATION` | `00:00:30` | SQLite mode: how long a pulled message stays hidden before redelivery |
@@ -266,6 +267,17 @@ removes its own tables, queues, repositories and database files.
   tolerate duplicates; the `idempotencykey` identifies a transition.
 - **Polling sees snapshots.** If a branch moves A→B→C between polls, the
   signal is A→C. Webhooks report each push.
+- **Default-branch tracking** (`GITOPSRELAY_TRACKED_REFS=default-branch`)
+  saves and reports only the branch HEAD points to; polls and webhooks apply
+  the same rule, and pull request signals are unaffected. Refs that stop being
+  tracked, after switching modes or a default branch rename, aren't reported
+  as deleted; their saved rows stay until the repository is cleaned up. A
+  renamed default branch is reported as created. A repository that has
+  branches but doesn't name its default branch fails to poll rather than
+  guessing. Switching a repository first seen in `default-branch` mode to
+  `all` reports its other existing branches and tags as created, because they
+  were never saved; to avoid that, remove the repository's saved state first
+  so the next poll records a new baseline.
 - **Keep polling on with webhooks.** GitHub doesn't retry a delivery that gets
   409; the next poll reconciles it.
 - **Private repositories over HTTPS** aren't supported yet: the HTTP reader

@@ -8,9 +8,12 @@ namespace GitOpsRelay.Providers.GitHub;
 /// <summary>A GitHub delivery reduced to what the relay needs, independent of HTTP and storage.</summary>
 public abstract record GitHubEvent(string RepositoryCloneUrl);
 
-/// <summary>A push: GitHub reports both commits. An all-zero commit means the ref was created or deleted.</summary>
-public sealed record GitHubPushEvent(string RepositoryCloneUrl, string Ref, string RefType, string Before, string After, bool? Forced)
-    : GitHubEvent(RepositoryCloneUrl);
+/// <summary>
+/// A push: GitHub reports both commits. An all-zero commit means the ref was created or deleted.
+/// <paramref name="DefaultBranch"/> is the repository's default branch as a full ref, when the payload names it.
+/// </summary>
+public sealed record GitHubPushEvent(string RepositoryCloneUrl, string Ref, string RefType, string Before, string After,
+    bool? Forced, string? DefaultBranch = null) : GitHubEvent(RepositoryCloneUrl);
 
 /// <summary>A branch or tag was created or deleted. GitHub doesn't include the commit; read it from Git.</summary>
 public sealed record GitHubRefEvent(string RepositoryCloneUrl, string Ref) : GitHubEvent(RepositoryCloneUrl);
@@ -58,7 +61,8 @@ public static class GitHubWebhookParser
         if (string.IsNullOrWhiteSpace(push.Ref) || string.IsNullOrWhiteSpace(push.Before) || string.IsNullOrWhiteSpace(push.After))
             throw new FormatException("Missing required push fields.");
         var refType = GitRefTypes.Of(push.Ref) ?? throw new FormatException("Only branch and tag pushes are supported.");
-        return new(cloneUrl, push.Ref, refType, push.Before, push.After, push.Forced);
+        var defaultBranch = push.Repository?.DefaultBranch is { Length: > 0 } name ? GitRefTypes.BranchPrefix + name : null;
+        return new(cloneUrl, push.Ref, refType, push.Before, push.After, push.Forced, defaultBranch);
     }
 
     // create/delete carry a short ref name ("feature") and ref_type, not the full ref.
@@ -99,7 +103,9 @@ public static class GitHubWebhookParser
         });
     }
 
-    private sealed record Repo([property: JsonPropertyName("clone_url")] string? CloneUrl);
+    private sealed record Repo(
+        [property: JsonPropertyName("clone_url")] string? CloneUrl,
+        [property: JsonPropertyName("default_branch")] string? DefaultBranch);
 
     private sealed record Branch(
         [property: JsonPropertyName("ref")] string? Ref,

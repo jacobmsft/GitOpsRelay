@@ -13,13 +13,18 @@ public sealed class GitHubWebhookParserTests
         GitHubWebhookParser.Parse(eventName, JsonSerializer.SerializeToUtf8Bytes(payload));
 
     [Fact]
-    public void PushKeepsBothCommitsAndClassifiesTheRef()
+    public void PushKeepsBothCommitsClassifiesTheRefAndNamesTheDefaultBranch()
     {
         var push = Assert.IsType<GitHubPushEvent>(Parse("push", new
         {
-            repository = Repository, @ref = "refs/tags/v1", before = TestData.Sha1, after = TestData.Sha1Next, forced = true
+            repository = new { clone_url = Url, default_branch = "main" },
+            @ref = "refs/tags/v1", before = TestData.Sha1, after = TestData.Sha1Next, forced = true
         }));
-        Assert.Equal(new GitHubPushEvent(Url, "refs/tags/v1", "tag", TestData.Sha1, TestData.Sha1Next, true), push);
+        Assert.Equal(new GitHubPushEvent(Url, "refs/tags/v1", "tag", TestData.Sha1, TestData.Sha1Next, true, "refs/heads/main"), push);
+        Assert.Null(Assert.IsType<GitHubPushEvent>(Parse("push", new
+        {
+            repository = Repository, @ref = "refs/heads/main", before = TestData.Sha1, after = TestData.Sha1Next
+        })).DefaultBranch);
     }
 
     [Theory]

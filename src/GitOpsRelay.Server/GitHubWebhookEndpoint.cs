@@ -6,6 +6,7 @@ using GitOpsRelay.Contracts;
 using GitOpsRelay.Core.Normalization;
 using GitOpsRelay.Core.Queues;
 using GitOpsRelay.Core.State;
+using GitOpsRelay.Polling.Git;
 using GitOpsRelay.Providers.GitHub;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -83,6 +84,15 @@ public static class GitHubWebhookEndpoint
     private static async Task<IResult> PushAsync(GitHubPushEvent push, RelayRepository target, IngestionInfo ingestion,
         IRefSnapshotStore store, RefTransitionWriter writer, GitSignalNormalizer normalizer, CancellationToken token)
     {
+        var tracked = target.Cycle.TrackedRefs;
+        if (tracked == TrackedRefs.DefaultBranch && push.DefaultBranch is null)
+        {
+            // The payload doesn't name the default branch, so let Git decide, as polling does.
+            await target.Cycle.ReconcileRefAsync(push.Ref, ingestion, token);
+            return Results.NoContent();
+        }
+        if (!tracked.Includes(push.Ref, push.DefaultBranch)) return Results.NoContent();
+
         var signals = normalizer.CreateRefTransitionSignals(target.Reference, ingestion, push.Ref,
             push.RefType, push.Before, push.After, push.Forced);
         var change = signals[0].Data.Change!;

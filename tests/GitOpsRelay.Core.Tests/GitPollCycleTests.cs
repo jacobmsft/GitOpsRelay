@@ -10,16 +10,19 @@ namespace GitOpsRelay.Core.Tests;
 public sealed class GitPollCycleTests
 {
     private const string Main = "refs/heads/main";
+    private const string Feature = "refs/heads/feature";
+    private const string Tag = "refs/tags/v1";
     private readonly Reader _reader = new();
     private readonly Publisher _queue = new();
     private readonly RefSnapshotStoreContractTests.TestRefSnapshotStore _store = new();
     private readonly DeduplicationContractTests.TestDeduplicator _dedup = new();
     private readonly CanonicalRepositoryId _id = CanonicalRepositoryId.FromRemote(TestData.Repository().CloneUrl);
 
-    private GitPollCycle Cycle(IDistributedPollLeaseProvider? leases = null) => new("local-repo", TestData.Repository(), _reader, _store,
+    private GitPollCycle Cycle(IDistributedPollLeaseProvider? leases = null, TrackedRefs tracked = TrackedRefs.All) => new(
+        "local-repo", TestData.Repository(), _reader, _store,
         new RefSnapshotDiffEngine(new GitSignalNormalizer()),
         new RefTransitionWriter(_store, _dedup, _queue, TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(30)),
-        TimeProvider.System, leases);
+        TimeProvider.System, leases, trackedRefs: tracked);
 
     [Fact]
     public async Task SkipsTheRepoWhileAnotherInstanceHoldsItsLeaseAndStopsIfTheLeaseIsLost()
@@ -121,15 +124,72 @@ public sealed class GitPollCycleTests
         Assert.Equal(TestData.Sha1, (await _store.ReadRefAsync(_id, Main))!.ObjectId);
     }
 
+    [Fact]
+    public async Task DefaultBranchTrackingSavesAndReportsOnlyTheDefaultBranch()
+    {
+        _reader.Refs[Main] = TestData.Sha1;
+        _reader.Refs[Feature] = TestData.Sha1;
+        _reader.Refs[Tag] = TestData.Sha1;
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        Assert.Null(await _store.ReadRefAsync(_id, Feature));
+        Assert.Null(await _store.ReadRefAsync(_id, Tag));
+
+        // Other branches and tags change without a signal, from polling or from a webhook's re-read.
+        _reader.Refs[Feature] = TestData.Sha1Next;
+        _reader.Refs.Remove(Tag);
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        await Cycle(tracked: TrackedRefs.DefaultBranch).ReconcileRefAsync(Feature, TestData.Ingestion("webhook"), default);
+        Assert.Empty(_queue.Accepted);
+
+        _reader.Refs[Main] = TestData.Sha1Next;
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        var push = Assert.Single(_queue.Accepted);
+        Assert.Equal((GitSignalTypes.Push, Main), (push.Type, push.Data.Change!.Ref));
+        Assert.Equal((TestData.Sha1, TestData.Sha1Next), (push.Data.Change.BeforeSha, push.Data.Change.AfterSha));
+    }
+
+    [Fact]
+    public async Task NarrowingToTheDefaultBranchOrRenamingItReportsNoDeletions()
+    {
+        const string Trunk = "refs/heads/trunk";
+        _reader.Refs[Main] = TestData.Sha1;
+        _reader.Refs[Feature] = TestData.Sha1;
+        await Cycle().RunOnceAsync(default);
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        Assert.Empty(_queue.Accepted);
+
+        // main is renamed to trunk and moves: trunk is new to the relay, and main isn't reported deleted.
+        _reader.Refs.Remove(Main);
+        _reader.Refs[Trunk] = TestData.Sha1Next;
+        _reader.DefaultBranch = Trunk;
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        Assert.Equal([GitSignalTypes.BranchCreated, GitSignalTypes.Push], _queue.Accepted.Select(s => s.Type));
+        Assert.All(_queue.Accepted, signal => Assert.Equal(Trunk, signal.Data.Change!.Ref));
+    }
+
+    [Fact]
+    public async Task UnknownDefaultBranchFailsInsteadOfGuessingButAnEmptyRepoIsFine()
+    {
+        _reader.DefaultBranch = null;
+        await Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default);
+        Assert.True(await _store.IsBaselineSeededAsync(_id));
+
+        _reader.Refs[Main] = TestData.Sha1;
+        await Assert.ThrowsAsync<InvalidDataException>(() => Cycle(tracked: TrackedRefs.DefaultBranch).RunOnceAsync(default).AsTask());
+        Assert.Empty(_queue.Accepted);
+        Assert.Null(await _store.ReadRefAsync(_id, Main));
+    }
+
     private sealed class Reader : IGitRefReader
     {
         public Dictionary<string, string> Refs { get; } = [];
+        public string? DefaultBranch { get; set; } = Main;
         public bool Fail { get; set; }
         public int Reads { get; private set; }
         /// <summary>Runs once during the next read, to simulate another delivery changing state meanwhile.</summary>
         public Func<Task>? OnRead { get; set; }
 
-        public async Task<IReadOnlyDictionary<string, string>> ReadAsync(string repository, CancellationToken cancellationToken = default)
+        public async Task<GitRemoteRefs> ReadAsync(string repository, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Reads++;
@@ -138,7 +198,7 @@ public sealed class GitPollCycleTests
                 OnRead = null;
                 await concurrent();
             }
-            return Fail ? throw new IOException("git unavailable") : new Dictionary<string, string>(Refs);
+            return Fail ? throw new IOException("git unavailable") : new(new Dictionary<string, string>(Refs), DefaultBranch);
         }
     }
 

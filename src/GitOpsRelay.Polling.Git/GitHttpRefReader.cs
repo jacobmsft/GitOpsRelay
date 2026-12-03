@@ -10,10 +10,10 @@ namespace GitOpsRelay.Polling.Git;
 public sealed class GitHttpRefReader(HttpClient client) : IGitRefReader
 {
     private const string MediaType = "application/x-git-upload-pack-advertisement";
+    private const string HeadSymref = "symref=HEAD:";
     private static readonly UTF8Encoding Utf8 = new(false, true);
 
-    public async Task<IReadOnlyDictionary<string, string>> ReadAsync(
-        string repository, CancellationToken cancellationToken = default)
+    public async Task<GitRemoteRefs> ReadAsync(string repository, CancellationToken cancellationToken = default)
     {
         if (!Uri.TryCreate(repository, UriKind.Absolute, out var remote)
             || remote.Scheme is not ("https" or "http") || remote.UserInfo.Length != 0
@@ -54,12 +54,17 @@ public sealed class GitHttpRefReader(HttpClient client) : IGitRefReader
             throw new InvalidDataException("Invalid Git service announcement.");
 
         var refs = new Dictionary<string, string>(StringComparer.Ordinal);
+        string? defaultBranch = null;
         var first = true;
         while (await PacketAsync() is { } packet)
         {
             // In protocol v0 the first advertised ref may carry a NUL and server capabilities.
             var nul = packet.IndexOf('\0');
-            if (first && nul >= 0) packet = packet[..nul];
+            if (first && nul >= 0)
+            {
+                defaultBranch = DefaultBranchFrom(packet[(nul + 1)..]);
+                packet = packet[..nul];
+            }
             var space = packet.IndexOf(' ');
             if (space <= 0 || space == packet.Length - 1 || packet[(space + 1)..].Any(c => c <= ' '))
                 throw new InvalidDataException("Invalid Git ref advertisement.");
@@ -72,6 +77,13 @@ public sealed class GitHttpRefReader(HttpClient client) : IGitRefReader
                 && !refs.TryAdd(name, oid))
                 throw new InvalidDataException("Duplicate Git ref advertisement.");
         }
-        return refs;
+        return new(refs, defaultBranch);
     }
+
+    // The capabilities name the default branch as "symref=HEAD:refs/heads/main".
+    private static string? DefaultBranchFrom(string capabilities) =>
+        capabilities.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(capability => capability.StartsWith(HeadSymref, StringComparison.Ordinal))
+            .Select(capability => capability[HeadSymref.Length..])
+            .FirstOrDefault(target => GitRefTypes.Of(target) == "branch");
 }

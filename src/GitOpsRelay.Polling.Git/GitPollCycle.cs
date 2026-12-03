@@ -14,10 +14,14 @@ public sealed class GitPollCycle(
     RefTransitionWriter writer,
     TimeProvider clock,
     IDistributedPollLeaseProvider? leases = null,
-    TimeSpan? leaseDuration = null) : IPollCycle
+    TimeSpan? leaseDuration = null,
+    TrackedRefs trackedRefs = TrackedRefs.All) : IPollCycle
 {
     private readonly RepositoryReference _repository = repository.WithNormalizedIdentity();
     private readonly CanonicalRepositoryId _id = CanonicalRepositoryId.FromRemote(repository.CloneUrl);
+
+    /// <summary>Which refs this repository's polls and webhooks save and report.</summary>
+    public TrackedRefs TrackedRefs => trackedRefs;
 
     /// <summary>
     /// Polls the repository once. With a lease provider, skips the cycle when another relay
@@ -47,7 +51,8 @@ public sealed class GitPollCycle(
                 previous.Add(snapshot.RefName, snapshot);
         }
 
-        var observed = RefSnapshotDiffEngine.NormalizeSnapshot(await reader.ReadAsync(remote, cancellationToken));
+        var advertised = await reader.ReadAsync(remote, cancellationToken);
+        var observed = RefSnapshotDiffEngine.NormalizeSnapshot(trackedRefs.Select(advertised));
         if (!seeded)
         {
             var seeds = observed.Select(pair => new RefSnapshotSeed(pair.Key, pair.Value)).ToAsyncEnumerable();
@@ -55,6 +60,11 @@ public sealed class GitPollCycle(
                 throw new InvalidOperationException("The initial ref baseline is incomplete.");
             return;
         }
+
+        // Saved refs that are no longer tracked keep their state, so narrowing what is tracked, or a renamed
+        // default branch, reports no deletions.
+        foreach (var name in previous.Keys.Where(name => !trackedRefs.Includes(name, advertised.DefaultBranch)).ToList())
+            previous.Remove(name);
 
         var ingestion = new IngestionInfo { Mode = "poll", ObservedAt = clock.GetUtcNow() };
         var signals = await detector.DiffAsync(_repository, ingestion,
@@ -76,14 +86,17 @@ public sealed class GitPollCycle(
 
     /// <summary>
     /// Re-reads one ref from Git and records any change through the same path as polling.
-    /// Used when a notification names a ref but not its commit (GitHub create and delete events).
+    /// Used when a notification names a ref but not its commit (GitHub create and delete events),
+    /// or doesn't say whether the ref is the default branch. Does nothing for a ref that isn't tracked.
     /// </summary>
     public async ValueTask ReconcileRefAsync(string refName, IngestionInfo ingestion, CancellationToken cancellationToken)
     {
         // Read saved state before Git, as polling does: if another delivery advances the ref meanwhile,
         // the write below fails its version check instead of replacing newer state with an older commit.
         var before = await store.ReadRefAsync(_id, refName, cancellationToken);
-        var observed = RefSnapshotDiffEngine.NormalizeSnapshot(await reader.ReadAsync(remote, cancellationToken));
+        var advertised = await reader.ReadAsync(remote, cancellationToken);
+        if (!trackedRefs.Includes(refName, advertised.DefaultBranch)) return;
+        var observed = RefSnapshotDiffEngine.NormalizeSnapshot(advertised.Refs);
         observed.TryGetValue(refName, out var after);
         var previous = new Dictionary<string, string>(StringComparer.Ordinal);
         if (before?.ObjectId is { } beforeSha) previous[refName] = beforeSha;
