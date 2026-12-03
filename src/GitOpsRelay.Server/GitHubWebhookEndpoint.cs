@@ -93,7 +93,8 @@ public static class GitHubWebhookEndpoint
         }
         if (!tracked.Includes(push.Ref, push.DefaultBranch)) return Results.NoContent();
 
-        var signals = normalizer.CreateRefTransitionSignals(target.Reference, ingestion, push.Ref,
+        var repository = target.Reference with { DefaultBranch = push.DefaultBranch };
+        var signals = normalizer.CreateRefTransitionSignals(repository, ingestion, push.Ref,
             push.RefType, push.Before, push.After, push.Forced);
         var change = signals[0].Data.Change!;
         var previous = await store.ReadRefAsync(target.Id, push.Ref, token);

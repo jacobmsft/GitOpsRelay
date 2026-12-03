@@ -211,6 +211,11 @@ handler and acknowledges only if the handler returns; an exception leaves the
 message to be delivered again. It returns `false` when no message arrived.
 The echo worker in `samples/` is a complete example.
 
+Branch and tag signals carry the repository's default branch in
+`data.repository.defaultBranch` (for example `refs/heads/main`) when the
+remote or the webhook names it, so a worker can act only on default-branch
+changes. Pull request signals don't set it yet.
+
 ## Package and deploy
 
 **Container.** The `Dockerfile` builds with the pinned SDK and runs the relay

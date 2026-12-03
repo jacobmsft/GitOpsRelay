@@ -73,6 +73,7 @@ public sealed class GitHubWebhookTests
         var signals = await relay.ReceiveSignalsAsync();
         Assert.Equal([GitSignalTypes.BranchCreated, GitSignalTypes.Push], signals.Select(s => s.Type).Order());
         Assert.All(signals, s => Assert.Equal(("refs/heads/main", a), (s.Data.Change!.Ref, s.Data.Change.AfterSha!)));
+        Assert.All(signals, s => Assert.Equal("refs/heads/main", s.Data.Repository.DefaultBranch));
     }
 
     [AzuriteFact]

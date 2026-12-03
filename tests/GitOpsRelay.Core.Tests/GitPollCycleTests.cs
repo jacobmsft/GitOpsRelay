@@ -60,6 +60,7 @@ public sealed class GitPollCycleTests
         var signal = Assert.Single(_queue.Accepted);
         Assert.Equal(GitSignalTypes.Push, signal.Type);
         Assert.Equal(Main, signal.Data.Change!.Ref);
+        Assert.Equal(Main, signal.Data.Repository.DefaultBranch);
         Assert.Equal(TestData.Sha1, signal.Data.Change.BeforeSha);
         Assert.Equal(TestData.Sha1Next, signal.Data.Change.AfterSha);
         Assert.Equal(TestData.Sha1Next, (await _store.ReadRefAsync(_id, Main))!.ObjectId);

@@ -67,7 +67,7 @@ public sealed class GitPollCycle(
             previous.Remove(name);
 
         var ingestion = new IngestionInfo { Mode = "poll", ObservedAt = clock.GetUtcNow() };
-        var signals = await detector.DiffAsync(_repository, ingestion,
+        var signals = await detector.DiffAsync(_repository with { DefaultBranch = advertised.DefaultBranch }, ingestion,
             previous.ToDictionary(p => p.Key, p => p.Value.ObjectId!, StringComparer.Ordinal),
             observed, BaselineSeedMode.Silent, cancellationToken: cancellationToken);
         foreach (var group in signals.GroupBy(s => s.Data.Change!.Ref, StringComparer.Ordinal))
@@ -102,8 +102,8 @@ public sealed class GitPollCycle(
         if (before?.ObjectId is { } beforeSha) previous[refName] = beforeSha;
         var current = new Dictionary<string, string>(StringComparer.Ordinal);
         if (after is not null) current[refName] = after;
-        var signals = await detector.DiffAsync(_repository, ingestion, previous, current,
-            BaselineSeedMode.Silent, cancellationToken: cancellationToken);
+        var signals = await detector.DiffAsync(_repository with { DefaultBranch = advertised.DefaultBranch }, ingestion,
+            previous, current, BaselineSeedMode.Silent, cancellationToken: cancellationToken);
         if (signals.Count != 0)
             await writer.WriteAsync(_id, refName, before?.Version, after, signals, cancellationToken);
     }
