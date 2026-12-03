@@ -13,23 +13,26 @@ public sealed class GitHttpRefReaderTests
     private static readonly string B = new('b', 40);
 
     [Fact]
-    public async Task ReadsOnlyBranchAndUnpeeledTagFromSmartHttpDiscovery()
+    public async Task ReadsBranchUnpeeledTagAndDefaultBranchFromSmartHttpDiscovery()
     {
         var body = Start + Packet($"{A} HEAD\0multi_ack symref=HEAD:refs/heads/main\n")
             + Packet($"{A} refs/heads/main\n") + Packet($"{B} refs/tags/v1\n")
             + Packet($"{A} refs/tags/v1^{{}}\n") + "0000";
         using var client = Client(body);
-        var refs = await new GitHttpRefReader(client).ReadAsync("https://example.invalid/repo.git/");
-        Assert.Equal(2, refs.Count);
-        Assert.Equal(A, refs["refs/heads/main"]);
-        Assert.Equal(B, refs["refs/tags/v1"]);
+        var remote = await new GitHttpRefReader(client).ReadAsync("https://example.invalid/repo.git/");
+        Assert.Equal(2, remote.Refs.Count);
+        Assert.Equal(A, remote.Refs["refs/heads/main"]);
+        Assert.Equal(B, remote.Refs["refs/tags/v1"]);
+        Assert.Equal("refs/heads/main", remote.DefaultBranch);
     }
 
     [Fact]
     public async Task EmptyRepoIsDistinctFromTruncatedOrNonGitResponses()
     {
         using var empty = Client(Start + "0000");
-        Assert.Empty(await new GitHttpRefReader(empty).ReadAsync("https://example.invalid/repo.git"));
+        var none = await new GitHttpRefReader(empty).ReadAsync("https://example.invalid/repo.git");
+        Assert.Empty(none.Refs);
+        Assert.Null(none.DefaultBranch);
         using var truncated = Client(Start + Packet($"{A} refs/heads/main\n"));
         await Assert.ThrowsAsync<EndOfStreamException>(() => new GitHttpRefReader(truncated).ReadAsync("https://example.invalid/repo.git"));
         using var html = Client("", "text/html");

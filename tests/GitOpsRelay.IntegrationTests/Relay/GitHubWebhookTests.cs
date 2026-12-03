@@ -44,6 +44,39 @@ public sealed class GitHubWebhookTests
     }
 
     [AzuriteFact]
+    public async Task DefaultBranchTrackingReportsOnlyPushesToTheDefaultBranch()
+    {
+        using var git = await TestGitRepository.CreateAsync();
+        var a = await git.CommitAsync("A");
+        await git.GitAsync("branch", "feature");
+        var secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        const string url = "https://example.org/team/default.git";
+        await using var relay = await TestRelay.StartAsync(new()
+        {
+            ["GITOPSRELAY_REPOSITORIES:0:Url"] = url,
+            ["GITOPSRELAY_REPOSITORIES:0:Remote"] = git.Location,
+            ["GITOPSRELAY_WEBHOOK_SECRET"] = secret,
+            ["GITOPSRELAY_TRACKED_REFS"] = "default-branch"
+        });
+        var repository = new { clone_url = url, default_branch = "main" };
+        Task<HttpStatusCode> Send(object repo, string refName) =>
+            relay.SendGitHubAsync("push", new { repository = repo, @ref = refName, before = Zero, after = a }, secret);
+        const HttpStatusCode ok = HttpStatusCode.NoContent;
+
+        Assert.Equal(ok, await Send(repository, "refs/heads/feature"));
+        Assert.Equal(ok, await Send(repository, "refs/tags/v1"));
+        // Without default_branch in the payload, the relay asks Git, which names main.
+        Assert.Equal(ok, await Send(new { clone_url = url }, "refs/heads/feature"));
+        Assert.Empty((await relay.Queue.PeekMessagesAsync()).Value);
+
+        Assert.Equal(ok, await Send(repository, "refs/heads/main"));
+        var signals = await relay.ReceiveSignalsAsync();
+        Assert.Equal([GitSignalTypes.BranchCreated, GitSignalTypes.Push], signals.Select(s => s.Type).Order());
+        Assert.All(signals, s => Assert.Equal(("refs/heads/main", a), (s.Data.Change!.Ref, s.Data.Change.AfterSha!)));
+        Assert.All(signals, s => Assert.Equal("refs/heads/main", s.Data.Repository.DefaultBranch));
+    }
+
+    [AzuriteFact]
     public async Task CreateDeleteAndPullRequestEventsPublishEachChangeOnce()
     {
         using var git = await TestGitRepository.CreateAsync();

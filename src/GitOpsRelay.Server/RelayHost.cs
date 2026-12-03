@@ -55,6 +55,7 @@ public static class RelayHost
         var retention = config.GetValue<TimeSpan?>("GITOPSRELAY_REPOSITORY_RETENTION") ?? DefaultRepositoryRetention;
         if (retention < MinimumRepositoryRetention)
             throw new ArgumentException("GITOPSRELAY_REPOSITORY_RETENTION must be at least one day, for example 7.00:00:00.");
+        var trackedRefs = ReadTrackedRefs(config);
         var clock = TimeProvider.System;
         var state = await OpenStateAsync(config, subscriptions, clock);
         var normalizer = new GitSignalNormalizer();
@@ -65,7 +66,8 @@ public static class RelayHost
         {
             IGitRefReader reader = Uri.TryCreate(entry.Remote, UriKind.Absolute, out var remote)
                 && remote.Scheme is "http" or "https" ? new GitHttpRefReader(http) : new GitCliRefReader();
-            var cycle = new GitPollCycle(entry.Remote, entry.Reference, reader, state.Store, detector, writer, clock, state.Leases);
+            var cycle = new GitPollCycle(entry.Remote, entry.Reference, reader, state.Store, detector, writer, clock, state.Leases,
+                trackedRefs: trackedRefs);
             return new RelayRepository(entry.Reference, entry.Id, cycle);
         }).ToArray());
 
@@ -131,6 +133,13 @@ public static class RelayHost
         return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null,
             new SqliteStateCleanup(database, clock), sqliteQueue);
     }
+
+    private static TrackedRefs ReadTrackedRefs(IConfiguration config) => config["GITOPSRELAY_TRACKED_REFS"] switch
+    {
+        null or "" or "all" => TrackedRefs.All,
+        "default-branch" => TrackedRefs.DefaultBranch,
+        _ => throw new ArgumentException("GITOPSRELAY_TRACKED_REFS must be 'all' or 'default-branch'.")
+    };
 
     private static List<PullSubscription> ReadSubscriptions(IConfiguration config)
     {

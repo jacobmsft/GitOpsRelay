@@ -7,8 +7,9 @@ namespace GitOpsRelay.Polling.Git;
 
 public sealed class GitCliRefReader : IGitRefReader
 {
-    public async Task<IReadOnlyDictionary<string, string>> ReadAsync(
-        string repository, CancellationToken cancellationToken = default)
+    private const string SymrefPrefix = "ref: ";
+
+    public async Task<GitRemoteRefs> ReadAsync(string repository, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repository);
         cancellationToken.ThrowIfCancellationRequested();
@@ -19,7 +20,8 @@ public sealed class GitCliRefReader : IGitRefReader
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
             CreateNoWindow = true,
-            ArgumentList = { "ls-remote", "--refs", "--", repository, "refs/heads/*", "refs/tags/*" }
+            // --symref adds "ref: refs/heads/main<TAB>HEAD", naming the default branch.
+            ArgumentList = { "ls-remote", "--symref", "--", repository, "HEAD", "refs/heads/*", "refs/tags/*" }
         };
         startInfo.Environment["GIT_ALLOW_PROTOCOL"] = "file:ssh";
         startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
@@ -37,6 +39,7 @@ public sealed class GitCliRefReader : IGitRefReader
             }
 
             var refs = new Dictionary<string, string>(StringComparer.Ordinal);
+            string? defaultBranch = null;
             using var lines = new StringReader(await output.ConfigureAwait(false));
             while (lines.ReadLine() is { } line)
             {
@@ -47,9 +50,18 @@ public sealed class GitCliRefReader : IGitRefReader
                 }
 
                 var name = line[(separator + 1)..];
-                if (GitRefTypes.Of(name) is null)
+                if (line.StartsWith(SymrefPrefix, StringComparison.Ordinal))
                 {
-                    throw new InvalidDataException("Unexpected advertised ref namespace.");
+                    var target = line[SymrefPrefix.Length..separator];
+                    if (name == "HEAD" && GitRefTypes.Of(target) == "branch") defaultBranch = target;
+                    continue;
+                }
+
+                // Skip HEAD itself, peeled tags (v1^{}) and other refs the HEAD pattern matches, such as
+                // refs/remotes/origin/HEAD in a non-bare repository.
+                if (name.EndsWith("^{}", StringComparison.Ordinal) || GitRefTypes.Of(name) is null)
+                {
+                    continue;
                 }
 
                 var oid = GitSignalNormalizer.NormalizeObjectId(line[..separator]);
@@ -58,7 +70,7 @@ public sealed class GitCliRefReader : IGitRefReader
                     throw new InvalidDataException("Invalid or duplicate advertised ref.");
                 }
             }
-            return refs;
+            return new(refs, defaultBranch);
         }
         finally
         {

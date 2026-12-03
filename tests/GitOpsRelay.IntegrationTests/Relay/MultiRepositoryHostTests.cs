@@ -55,5 +55,10 @@ public sealed class MultiRepositoryHostTests
             ["GITOPSRELAY_REPOSITORIES:0:Url"] = "https://github.com/Octo/App.git",
             ["GITOPSRELAY_REPOSITORIES:1:Url"] = "https://github.com/octo/app"
         }));
+        await Assert.ThrowsAsync<ArgumentException>(() => TestRelay.StartAsync(new()
+        {
+            ["GITOPSRELAY_REPOSITORIES:0:Url"] = "https://github.com/octo/app.git",
+            ["GITOPSRELAY_TRACKED_REFS"] = "main"
+        }));
     }
 }
