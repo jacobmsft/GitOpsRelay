@@ -12,8 +12,9 @@ internal static class TableRowKind
     public const string Ref = "ref";
 
     /// <summary>
-    /// One per repository, written after its first look: <c>Repository</c>, and <c>LastPolled</c>, which
-    /// says a relay still polls it.
+    /// One per repository, written after its first look: <c>Repository</c>; <c>LastPolled</c>, which says a relay
+    /// still polls it; and, when quiet repositories are checked less often, <c>LastChecked</c>, its last
+    /// scheduled check.
     /// </summary>
     public const string Baseline = "baseline";
 

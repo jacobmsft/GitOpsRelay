@@ -19,7 +19,12 @@ public sealed class AzureTableStateTests
     [AzuriteFact]
     public Task CleanupRemovesOnlyWhatNothingNeeds() => WithTableAsync(name => StateStoreContract.CleanupAsync(clock =>
         (new AzureTableRefSnapshotStore(Client(name)), new AzureTableSignalDeduplicator(Client(name), clock),
-            new AzureTableStateCleanup(Client(name), clock))));
+            new AzureTableStateCleanup(Client(name), clock), new AzureTableRepositoryActivity(Client(name)))));
+
+    [AzuriteFact]
+    public Task ActivityListsSeededAndRecentlyChangedRepositories() => WithTableAsync(name =>
+        StateStoreContract.RepositoryActivityAsync(new AzureTableRefSnapshotStore(Client(name)),
+            new AzureTableRepositoryActivity(Client(name))));
 
     [AzuriteFact]
     public Task CleanupRemovesExpiredPollLocks() => WithTableAsync(async name =>

@@ -15,7 +15,7 @@ public sealed class GitPollCycle(
     TimeProvider clock,
     IDistributedPollLeaseProvider? leases = null,
     TimeSpan? leaseDuration = null,
-    TrackedRefs trackedRefs = TrackedRefs.All) : IPollCycle
+    TrackedRefs trackedRefs = TrackedRefs.All) : ISkippablePollCycle
 {
     private readonly RepositoryReference _repository = repository.WithNormalizedIdentity();
     private readonly CanonicalRepositoryId _id = CanonicalRepositoryId.FromRemote(repository.CloneUrl);
@@ -23,22 +23,25 @@ public sealed class GitPollCycle(
     /// <summary>Which refs this repository's polls and webhooks save and report.</summary>
     public TrackedRefs TrackedRefs => trackedRefs;
 
+    public async ValueTask RunOnceAsync(CancellationToken cancellationToken) => await TryRunOnceAsync(cancellationToken);
+
     /// <summary>
-    /// Polls the repository once. With a lease provider, skips the cycle when another relay
-    /// instance holds this repository's lease, and stops if the lease is lost mid-poll.
+    /// Polls the repository once and returns true. With a lease provider, returns false without polling when
+    /// another relay instance holds this repository's lease, and stops if the lease is lost mid-poll.
     /// </summary>
-    public async ValueTask RunOnceAsync(CancellationToken cancellationToken)
+    public async ValueTask<bool> TryRunOnceAsync(CancellationToken cancellationToken)
     {
         if (leases is null)
         {
             await PollAsync(cancellationToken);
-            return;
+            return true;
         }
 
         await using var lease = await leases.TryAcquireAsync(_id.Value, leaseDuration ?? TimeSpan.FromMinutes(1), cancellationToken);
-        if (lease is null) return;
+        if (lease is null) return false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lease.LeaseLostToken);
         await PollAsync(linked.Token);
+        return true;
     }
 
     private async ValueTask PollAsync(CancellationToken cancellationToken)

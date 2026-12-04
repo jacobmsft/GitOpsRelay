@@ -20,6 +20,15 @@ public sealed class SqliteStateTests
         {
             var database = new SqliteDatabase(path);
             return (new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock),
-                new SqliteStateCleanup(database, clock));
+                new SqliteStateCleanup(database, clock), new SqliteRepositoryActivity(database));
         }));
+
+    [Fact]
+    public Task ActivityListsSeededAndRecentlyChangedRepositories() =>
+        TestSqlite.WithDatabaseAsync(path =>
+        {
+            var database = new SqliteDatabase(path);
+            return StateStoreContract.RepositoryActivityAsync(new SqliteRefSnapshotStore(database),
+                new SqliteRepositoryActivity(database));
+        });
 }
