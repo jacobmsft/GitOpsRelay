@@ -46,12 +46,6 @@ public sealed class StateCleanupTests
         Assert.Empty(cleanup.Policies);
     }
 
-    private sealed class ManualClock : TimeProvider
-    {
-        public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed class RecordingCleanup : IStateCleanup
     {
         public bool FailMarks { get; init; }

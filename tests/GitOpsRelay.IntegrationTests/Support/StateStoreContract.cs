@@ -71,10 +71,11 @@ internal static class StateStoreContract
     /// since the cutoff, and keeps everything still in use.
     /// </summary>
     public static async Task CleanupAsync(
-        Func<TestClock, (IRefSnapshotStore Store, ISignalDeduplicator Dedup, IStateCleanup Cleanup)> open)
+        Func<TestClock, (IRefSnapshotStore Store, ISignalDeduplicator Dedup, IStateCleanup Cleanup,
+            IRepositoryActivity Activity)> open)
     {
         var clock = new TestClock();
-        var (store, dedup, cleanup) = open(clock);
+        var (store, dedup, cleanup, activity) = open(clock);
         var kept = CanonicalRepositoryId.FromRemote("https://example.org/team/kept.git");
         var dropped = CanonicalRepositoryId.FromRemote("https://example.org/team/dropped.git");
         const string main = "refs/heads/main", gone = "refs/heads/gone";
@@ -83,6 +84,7 @@ internal static class StateStoreContract
         {
             Assert.True(await store.TrySeedBaselineAsync(repo, seeds.ToAsyncEnumerable()));
             await cleanup.MarkPolledAsync(repo, default);
+            await activity.MarkCheckedAsync(repo.Value, clock.Now, default);
         }
         var branch = await store.ReadRefAsync(kept, gone);
         Assert.True((await store.TryCompareAndSwapRefAsync(kept, gone, branch!.Version, null)).Saved);
@@ -103,5 +105,41 @@ internal static class StateStoreContract
         Assert.Equal(TestData.Sha1, (await store.ReadRefAsync(kept, main))!.ObjectId);
         Assert.Null(await store.ReadRefAsync(kept, gone));
         Assert.Equal(StateCleanupResult.None, await cleanup.CleanUpAsync(Policy(), default));
+
+        // A removed repository that comes back starts without its old recorded check.
+        Assert.True(await store.TrySeedBaselineAsync(dropped, seeds.ToAsyncEnumerable()));
+        Assert.Equal(kept.Value, Assert.Single((await activity.ReadAsync(clock.Now, default)).LastChecked).Key);
+    }
+
+    /// <summary>
+    /// Activity lists the recorded checks of repositories with a baseline, and the repositories with a ref saved
+    /// since the cutoff whether or not their first poll finished.
+    /// </summary>
+    public static async Task RepositoryActivityAsync(IRefSnapshotStore store, IRepositoryActivity activity)
+    {
+        var quiet = CanonicalRepositoryId.FromRemote("https://example.org/team/quiet.git");
+        var busy = CanonicalRepositoryId.FromRemote("https://example.org/team/busy.git");
+        var unseeded = CanonicalRepositoryId.FromRemote("https://example.org/team/unseeded.git");
+        const string main = "refs/heads/main";
+        RefSnapshotSeed[] seeds = [new(main, TestData.Sha1)];
+        Assert.True(await store.TrySeedBaselineAsync(quiet, seeds.ToAsyncEnumerable()));
+        Assert.True(await store.TrySeedBaselineAsync(busy, seeds.ToAsyncEnumerable()));
+        // Azure stamps rows with the storage service's clock, so leave a margin on both sides of the cutoff.
+        await Task.Delay(200);
+        var cutoff = DateTimeOffset.UtcNow;
+        await Task.Delay(200);
+        var before = await store.ReadRefAsync(busy, main);
+        Assert.True((await store.TryCompareAndSwapRefAsync(busy, main, before!.Version, TestData.Sha1Next)).Saved);
+        Assert.True((await store.TryCompareAndSwapRefAsync(unseeded, main, null, TestData.Sha1)).Saved);
+        var checkedAt = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        await activity.MarkCheckedAsync(quiet.Value, checkedAt, default);
+        await activity.MarkCheckedAsync(unseeded.Value, checkedAt, default);
+
+        var read = await activity.ReadAsync(cutoff, default);
+        Assert.Equal(KeyValuePair.Create(quiet.Value, checkedAt), Assert.Single(read.LastChecked));
+        Assert.Equal([busy.Value, unseeded.Value], read.Changed.Order(StringComparer.Ordinal));
+
+        await activity.MarkCheckedAsync(quiet.Value, checkedAt.AddDays(1), default);
+        Assert.Equal(checkedAt.AddDays(1), (await activity.ReadAsync(cutoff, default)).LastChecked[quiet.Value]);
     }
 }

@@ -34,6 +34,7 @@ public static class RelayHost
     private static readonly TimeSpan MinimumRepositoryRetention = TimeSpan.FromDays(1);
     private const int DefaultPollParallelism = 8;
     private const int MaxPollParallelism = 64;
+    private static readonly TimeSpan DefaultBusyWindow = TimeSpan.FromDays(7);
 
     /// <summary>
     /// Builds one host for every configured repository: <c>/healthz</c>, the GitHub
@@ -58,6 +59,12 @@ public static class RelayHost
         var parallelism = config.GetValue<int?>("GITOPSRELAY_POLL_PARALLELISM") ?? DefaultPollParallelism;
         if (parallelism is < 1 or > MaxPollParallelism)
             throw new ArgumentException($"GITOPSRELAY_POLL_PARALLELISM must be between 1 and {MaxPollParallelism}.");
+        var quietInterval = config.GetValue<TimeSpan?>("GITOPSRELAY_QUIET_INTERVAL");
+        if (quietInterval <= TimeSpan.Zero)
+            throw new ArgumentException("GITOPSRELAY_QUIET_INTERVAL must be positive, for example 1.00:00:00.");
+        var busyWindow = config.GetValue<TimeSpan?>("GITOPSRELAY_BUSY_WINDOW") ?? DefaultBusyWindow;
+        if (busyWindow <= TimeSpan.Zero)
+            throw new ArgumentException("GITOPSRELAY_BUSY_WINDOW must be positive, for example 7.00:00:00.");
         var clock = TimeProvider.System;
         var state = await OpenStateAsync(config, subscriptions, clock);
         var normalizer = new GitSignalNormalizer();
@@ -80,9 +87,11 @@ public static class RelayHost
         builder.Services.AddSingleton(services => new StateCleanupService(state.Cleanup, polled, clock,
             polling ? retention : null, services.GetRequiredService<ILogger<StateCleanupService>>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<StateCleanupService>());
+        var schedule = quietInterval is { } quiet
+            ? new QuietRepositorySchedule(state.Activity, quiet, busyWindow, clock) : null;
         builder.Services.AddSingleton(services => new PollScheduler(
             repos.Items.Select(item => new ScheduledRepository(item.Id.Value, item.Cycle)).ToArray(), parallelism,
-            services.GetRequiredService<ILogger<PollScheduler>>()));
+            services.GetRequiredService<ILogger<PollScheduler>>(), schedule));
         if (polling)
         {
             builder.Services.AddSingleton<IPollCycle>(services => services.GetRequiredService<PollScheduler>());
@@ -105,7 +114,8 @@ public static class RelayHost
     }
 
     private sealed record State(IRefSnapshotStore Store, ISignalDeduplicator Dedup, ISignalQueuePublisher Publisher,
-        IDistributedPollLeaseProvider? Leases, IStateCleanup Cleanup, SqliteSignalQueue? PullQueue);
+        IDistributedPollLeaseProvider? Leases, IStateCleanup Cleanup, IRepositoryActivity Activity,
+        SqliteSignalQueue? PullQueue);
 
     private static async Task<State> OpenStateAsync(IConfiguration config, List<PullSubscription> subscriptions,
         TimeProvider clock)
@@ -125,7 +135,7 @@ public static class RelayHost
             }
             return new(new AzureTableRefSnapshotStore(table), new AzureTableSignalDeduplicator(table, clock),
                 new AzureStorageQueuePublisher(queue), new AzureTablePollLeaseProvider(table, clock),
-                new AzureTableStateCleanup(table, clock), null);
+                new AzureTableStateCleanup(table, clock), new AzureTableRepositoryActivity(table), null);
         }
 
         if (config["GITOPSRELAY_TABLE_ENDPOINT"] is { Length: > 0 } || config["GITOPSRELAY_QUEUE_ENDPOINT"] is { Length: > 0 })
@@ -136,7 +146,7 @@ public static class RelayHost
         var sqliteQueue = new SqliteSignalQueue(database, queueName, clock, config.GetValue<TimeSpan?>("GITOPSRELAY_PULL_LEASE_DURATION"));
         // A SQLite file serves one host, so no cross-instance poll lease is needed.
         return new(new SqliteRefSnapshotStore(database), new SqliteSignalDeduplicator(database, clock), sqliteQueue, null,
-            new SqliteStateCleanup(database, clock), sqliteQueue);
+            new SqliteStateCleanup(database, clock), new SqliteRepositoryActivity(database), sqliteQueue);
     }
 
     private static TrackedRefs ReadTrackedRefs(IConfiguration config) => config["GITOPSRELAY_TRACKED_REFS"] switch

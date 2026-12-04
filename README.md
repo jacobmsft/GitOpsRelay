@@ -131,12 +131,13 @@ dotnet run --project .\src\GitOpsRelay.Server -- --poll-once   # or omit --poll-
 dotnet run --project .\samples\Sample.EchoWorker                # in a second terminal
 ```
 
-`--poll-once` checks every repository once and exits with code 1 if any
-couldn't be read, after still polling the others. It then cleans up saved
-state either way (see [Guarantees and limits](#guarantees-and-limits)).
-Without it, the relay keeps running and serves `/healthz`. Either way, it
-checks up to `GITOPSRELAY_POLL_PARALLELISM` repositories at a time and logs
-how many it polled, how long the round took and which repositories failed.
+`--poll-once` polls once and exits with code 1 if any repository couldn't
+be read, after still polling the others. It then cleans up saved state
+either way (see [Guarantees and limits](#guarantees-and-limits)). Without
+it, the relay keeps running and serves `/healthz`. Either way, a poll checks
+every repository, or only the due ones when `GITOPSRELAY_QUIET_INTERVAL` is
+set, up to `GITOPSRELAY_POLL_PARALLELISM` at a time, and logs how many it
+checked, how long it took and which repositories failed.
 
 For Azure, set `GITOPSRELAY_STORAGE_MODE=azure` and both endpoints (the worker
 needs only the queue endpoint). Azure mode signs in with
@@ -158,6 +159,8 @@ Contributor** and **Storage Queue Data Message Sender**, and the worker
 | `GITOPSRELAY_POLLING` | `true` | Run the polling scheduler; `false` for webhooks only |
 | `GITOPSRELAY_POLL_INTERVAL` | `00:05:00` | Time between polls |
 | `GITOPSRELAY_POLL_PARALLELISM` | `8` | Repositories checked at the same time during a poll, from 1 to 64 |
+| `GITOPSRELAY_QUIET_INTERVAL` | none | How often to check a repository that hasn't changed within the busy window, for example `1.00:00:00`; unset checks every repository every poll |
+| `GITOPSRELAY_BUSY_WINDOW` | `7.00:00:00` | With a quiet interval: how long after its last change a repository is still checked every poll |
 | `GITOPSRELAY_REPOSITORY_RETENTION` | `7.00:00:00` | Delete a repository's saved state once no relay has polled it this long; at least one day; ignored when polling is off |
 | `GITOPSRELAY_TRACKED_REFS` | `all` | `all` tracks every branch and tag; `default-branch` tracks only the branch each repository's HEAD points to, which keeps state and signals small across many repositories |
 | `GITOPSRELAY_WEBHOOK_SECRET` | none | Enables `POST /webhooks/github` |
@@ -281,6 +284,17 @@ removes its own tables, queues, repositories and database files.
   repositories weren't already failing, which suggests a new shared problem
   such as storage or the network, does the next poll start sooner, after a
   short backoff.
+- **Quiet repositories are checked less often** when
+  `GITOPSRELAY_QUIET_INTERVAL` is set. A repository is checked every poll for
+  `GITOPSRELAY_BUSY_WINDOW` after each change a poll or webhook saved, and
+  otherwise once per quiet interval, at a time picked from its ID so the
+  checks spread evenly. Each successful check is recorded, so a failed check
+  is retried next poll, and checks missed while the relay was stopped, or
+  between `--poll-once` runs, happen on the next poll. The cost: the first
+  push to a quiet repository can take up to one quiet interval to be
+  reported, after which the repository is busy again. A new repository counts
+  as busy for one busy window, since its first poll saves its refs. Webhooks
+  report pushes immediately either way.
 - **Default-branch tracking** (`GITOPSRELAY_TRACKED_REFS=default-branch`)
   saves and reports only the branch HEAD points to; polls and webhooks apply
   the same rule, and pull request signals are unaffected. Refs that stop being

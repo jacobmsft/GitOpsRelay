@@ -36,6 +36,10 @@ public sealed class SqliteStateCleanup(SqliteDatabase database, TimeProvider clo
                 DELETE FROM ref_snapshots
                 WHERE repository IN (SELECT repository FROM baselines WHERE last_polled < $before)
                 """, cutoff, cancellationToken);
+            await ExecuteAsync(connection, """
+                DELETE FROM repository_checks
+                WHERE repository IN (SELECT repository FROM baselines WHERE last_polled < $before)
+                """, cutoff, cancellationToken);
             repositories = await ExecuteAsync(connection, "DELETE FROM baselines WHERE last_polled < $before",
                 cutoff, cancellationToken);
         }

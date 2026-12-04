@@ -29,7 +29,7 @@ public sealed class GitPollCycleTests
     {
         _reader.Refs[Main] = TestData.Sha1;
         var leases = new Leases { Held = true };
-        await Cycle(leases).RunOnceAsync(default);
+        Assert.False(await Cycle(leases).TryRunOnceAsync(default));
         Assert.Equal(0, _reader.Reads);
         Assert.False(await _store.IsBaselineSeededAsync(_id));
 
@@ -39,7 +39,7 @@ public sealed class GitPollCycleTests
         Assert.False(await _store.IsBaselineSeededAsync(_id));
 
         leases.Lost = false;
-        await Cycle(leases).RunOnceAsync(default);
+        Assert.True(await Cycle(leases).TryRunOnceAsync(default));
         Assert.True(await _store.IsBaselineSeededAsync(_id));
         Assert.Equal(2, leases.Released);
     }
