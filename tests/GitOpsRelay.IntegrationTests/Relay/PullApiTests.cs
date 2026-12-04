@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using GitOpsRelay.Client;
 using GitOpsRelay.Contracts;
+using GitOpsRelay.Core.Polling;
 using GitOpsRelay.Queues.Sqlite;
 using GitOpsRelay.Server;
 using GitOpsRelay.Storage.Sqlite;
@@ -57,7 +58,7 @@ public sealed class PullApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, await Lease(Queue, NewToken()));
         Assert.Equal(HttpStatusCode.Forbidden, await Lease("other", token));
 
-        var poll = relay.App.Services.GetRequiredService<RelayRepositories>().PollAll();
+        var poll = relay.App.Services.GetRequiredService<PollScheduler>();
         await poll.RunOnceAsync(default);
         var b = await git.CommitAsync("B");
         await poll.RunOnceAsync(default);

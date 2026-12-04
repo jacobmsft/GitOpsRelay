@@ -134,7 +134,9 @@ dotnet run --project .\samples\Sample.EchoWorker                # in a second te
 `--poll-once` checks every repository once and exits with code 1 if any
 couldn't be read, after still polling the others. It then cleans up saved
 state either way (see [Guarantees and limits](#guarantees-and-limits)).
-Without it, the relay keeps running and serves `/healthz`.
+Without it, the relay keeps running and serves `/healthz`. Either way, it
+checks up to `GITOPSRELAY_POLL_PARALLELISM` repositories at a time and logs
+how many it polled, how long the round took and which repositories failed.
 
 For Azure, set `GITOPSRELAY_STORAGE_MODE=azure` and both endpoints (the worker
 needs only the queue endpoint). Azure mode signs in with
@@ -155,6 +157,7 @@ Contributor** and **Storage Queue Data Message Sender**, and the worker
 | `GITOPSRELAY_SQLITE_PATH` | `gitopsrelay.db` | SQLite mode's database file |
 | `GITOPSRELAY_POLLING` | `true` | Run the polling scheduler; `false` for webhooks only |
 | `GITOPSRELAY_POLL_INTERVAL` | `00:05:00` | Time between polls |
+| `GITOPSRELAY_POLL_PARALLELISM` | `8` | Repositories checked at the same time during a poll, from 1 to 64 |
 | `GITOPSRELAY_REPOSITORY_RETENTION` | `7.00:00:00` | Delete a repository's saved state once no relay has polled it this long; at least one day; ignored when polling is off |
 | `GITOPSRELAY_TRACKED_REFS` | `all` | `all` tracks every branch and tag; `default-branch` tracks only the branch each repository's HEAD points to, which keeps state and signals small across many repositories |
 | `GITOPSRELAY_WEBHOOK_SECRET` | none | Enables `POST /webhooks/github` |
@@ -272,6 +275,12 @@ removes its own tables, queues, repositories and database files.
   tolerate duplicates; the `idempotencykey` identifies a transition.
 - **Polling sees snapshots.** If a branch moves A→B→C between polls, the
   signal is A→C. Webhooks report each push.
+- **A broken repository doesn't slow the others.** A repository that can't be
+  read is logged and checked again next poll, which still starts after the
+  normal interval. Only if every check in a poll fails and some of those
+  repositories weren't already failing, which suggests a new shared problem
+  such as storage or the network, does the next poll start sooner, after a
+  short backoff.
 - **Default-branch tracking** (`GITOPSRELAY_TRACKED_REFS=default-branch`)
   saves and reports only the branch HEAD points to; polls and webhooks apply
   the same rule, and pull request signals are unaffected. Refs that stop being

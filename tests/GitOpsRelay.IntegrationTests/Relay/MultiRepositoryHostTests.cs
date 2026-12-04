@@ -1,5 +1,6 @@
 using System.Text.Json;
 using GitOpsRelay.Contracts;
+using GitOpsRelay.Core.Polling;
 using GitOpsRelay.Server;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,14 +26,15 @@ public sealed class MultiRepositoryHostTests
         });
 
         Assert.Equal("ok", await relay.Http.GetStringAsync("/healthz"));
-        var poll = relay.App.Services.GetRequiredService<RelayRepositories>().PollAll();
-        var baseline = await Assert.ThrowsAsync<AggregateException>(() => poll.RunOnceAsync(default).AsTask());
-        Assert.Contains("example.org/team/missing", Assert.Single(baseline.InnerExceptions).Message);
+        var poll = relay.App.Services.GetRequiredService<PollScheduler>();
+        var baseline = await poll.RunRoundAsync(default);
+        Assert.Contains("example.org/team/missing", Assert.Single(baseline.Failures).Message);
         Assert.Empty((await relay.Queue.PeekMessagesAsync()).Value);
 
+        // One broken repository is reported but doesn't fail the round, so the schedule keeps its interval.
         var firstB = await first.CommitAsync("B");
         var secondB = await second.CommitAsync("B");
-        await Assert.ThrowsAsync<AggregateException>(() => poll.RunOnceAsync(default).AsTask());
+        await poll.RunOnceAsync(default);
 
         var changes = (await relay.Queue.ReceiveMessagesAsync(32)).Value
             .Select(message => JsonSerializer.Deserialize(message.Body, GitSignalJsonContext.Default.GitSignal)!)
@@ -59,6 +61,11 @@ public sealed class MultiRepositoryHostTests
         {
             ["GITOPSRELAY_REPOSITORIES:0:Url"] = "https://github.com/octo/app.git",
             ["GITOPSRELAY_TRACKED_REFS"] = "main"
+        }));
+        await Assert.ThrowsAsync<ArgumentException>(() => TestRelay.StartAsync(new()
+        {
+            ["GITOPSRELAY_REPOSITORIES:0:Url"] = "https://github.com/octo/app.git",
+            ["GITOPSRELAY_POLL_PARALLELISM"] = "0"
         }));
     }
 }

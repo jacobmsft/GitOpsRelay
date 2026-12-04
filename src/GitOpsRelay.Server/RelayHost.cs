@@ -24,9 +24,6 @@ public sealed class RelayRepositories(IReadOnlyList<RelayRepository> items)
     public IReadOnlyList<RelayRepository> Items { get; } = items;
 
     public RelayRepository? Find(CanonicalRepositoryId id) => Items.FirstOrDefault(item => item.Id == id);
-
-    public IPollCycle PollAll() =>
-        new CompositePollCycle(Items.Select(item => (item.Id.Value, (IPollCycle)item.Cycle)).ToArray());
 }
 
 public static class RelayHost
@@ -35,6 +32,8 @@ public static class RelayHost
     private static readonly TimeSpan DedupWindow = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan DefaultRepositoryRetention = TimeSpan.FromDays(7);
     private static readonly TimeSpan MinimumRepositoryRetention = TimeSpan.FromDays(1);
+    private const int DefaultPollParallelism = 8;
+    private const int MaxPollParallelism = 64;
 
     /// <summary>
     /// Builds one host for every configured repository: <c>/healthz</c>, the GitHub
@@ -56,6 +55,9 @@ public static class RelayHost
         if (retention < MinimumRepositoryRetention)
             throw new ArgumentException("GITOPSRELAY_REPOSITORY_RETENTION must be at least one day, for example 7.00:00:00.");
         var trackedRefs = ReadTrackedRefs(config);
+        var parallelism = config.GetValue<int?>("GITOPSRELAY_POLL_PARALLELISM") ?? DefaultPollParallelism;
+        if (parallelism is < 1 or > MaxPollParallelism)
+            throw new ArgumentException($"GITOPSRELAY_POLL_PARALLELISM must be between 1 and {MaxPollParallelism}.");
         var clock = TimeProvider.System;
         var state = await OpenStateAsync(config, subscriptions, clock);
         var normalizer = new GitSignalNormalizer();
@@ -78,9 +80,12 @@ public static class RelayHost
         builder.Services.AddSingleton(services => new StateCleanupService(state.Cleanup, polled, clock,
             polling ? retention : null, services.GetRequiredService<ILogger<StateCleanupService>>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<StateCleanupService>());
+        builder.Services.AddSingleton(services => new PollScheduler(
+            repos.Items.Select(item => new ScheduledRepository(item.Id.Value, item.Cycle)).ToArray(), parallelism,
+            services.GetRequiredService<ILogger<PollScheduler>>()));
         if (polling)
         {
-            builder.Services.AddSingleton(repos.PollAll());
+            builder.Services.AddSingleton<IPollCycle>(services => services.GetRequiredService<PollScheduler>());
             builder.Services.AddGitOpsRelayPolling(options =>
             {
                 if (interval is { } value) options.Interval = value;
